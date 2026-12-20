@@ -21,7 +21,7 @@ call MCP tools, spawn subagents, and keep working across turns.
 
 It is a local-first runtime that ships the infrastructure an agent actually needs: an event log,
 tool boundaries, context compression, extension seams, CLI/Web surfaces and long-running modes.
-The engineering layer includes strict TypeScript, 75 automated tests, CI, a Windows installer,
+The engineering layer includes strict TypeScript, 75 automated tests, CI,
 an approval UI, structured logs, session locks, crash recovery, and hard safety boundaries.
 
 ## Why another agent?
@@ -55,7 +55,6 @@ last saved workspace.
 > `porterai auth set`. Environment variables (including `.env`) take precedence over saved credentials.
 
 > Requires **Node.js ≥ 20.11**. Windows, macOS and Linux are supported.
-> After installing the package locally, `porterai start` does the same from any directory.
 
 ## Offline demo (no API key)
 
@@ -65,33 +64,6 @@ node dist\cli\main.js demo
 
 Six scenarios (tour, security, multi-agent, crash recovery, MCP, long-running) run in a temp
 directory and clean up after themselves.
-
-## Install (optional)
-
-### Windows
-
-No admin rights. Default target is `%LOCALAPPDATA%\PorterAI`; choose another directory with `-Prefix`:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Prefix "D:\Tools\PorterAI"
-& "D:\Tools\PorterAI\porterai.cmd" start
-```
-
-Uninstall with the same prefix: `.\scripts\uninstall.ps1 -Prefix "D:\Tools\PorterAI"`.
-`install.cmd` is a batch wrapper (not an `.exe`) and uses the default C: path.
-
-### npm (all platforms)
-
-```bash
-npm install -g porterai-harness
-porterai start
-```
-
-> Not published yet? Use the Windows installer, or
-> `npm install -g github:grenouille-tony/porterai-harness`.
-
-`porterai init` is still available for generating `porterai.config.json`, `PORTERAI.md` and an
-example skill; it is optional because the Web settings can configure everything.
 
 ## Features
 

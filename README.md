@@ -31,7 +31,7 @@
 **PorterAI Harness** 是一个跑在你自己机器上的 AI agent 运行时。它把"模型说的话"变成可审计的动作：读写文件、执行命令、调用外部工具（MCP）、派发子代理、跨轮推进目标。
 
 它面向本地开发与自动化场景，把 agent 真正需要的基础设施一次做齐：事件日志、工具边界、上下文压缩、
-扩展机制、CLI/Web、长时运行。工程层包括类型检查、75 个自动化测试、CI、Windows 安装器、审批 UI、
+扩展机制、CLI/Web、长时运行。工程层包括类型检查、75 个自动化测试、CI、审批 UI、
 结构化日志、会话锁、崩溃修复与限流。
 
 > 一句话：**不是一个只跑 demo 的 agent，而是一个能长期运行、能复盘每一步、边界清晰的工作台。**
@@ -69,7 +69,6 @@ npm start
 > 环境变量（包括 `.env`）优先于页面保存的凭据。
 
 > 要求 Node.js ≥ 20.11。Windows / macOS / Linux 都可以。
-> 安装到本机后，也可以在任意目录使用 `porterai start`。
 
 ## 离线体验（不需要 API key）
 
@@ -87,44 +86,6 @@ resume    崩溃尾部修复（有 tool/call 没有 result）
 mcp       内存 MCP server + 远端工具注册
 longrun   目标状态机 / 定时补发 / 跨会话检索
 ```
-
-## 安装到本机（可选）
-
-### Windows
-
-不需要管理员权限。默认装到 `%LOCALAPPDATA%\PorterAI`，也可以用 `-Prefix` 自选目录：
-
-```powershell
-# 装到 D 盘（自定义目录）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Prefix "D:\Tools\PorterAI"
-
-# 安装后启动
-& "D:\Tools\PorterAI\porterai.cmd" start
-```
-
-卸载用同一个 `-Prefix`：
-
-```powershell
-.\scripts\uninstall.ps1 -Prefix "D:\Tools\PorterAI"
-```
-
-`install.cmd` 是双击包装器（**不是 .exe**），默认装 C 盘；更多参数见 [FAQ](docs/faq.md#能安装到-d-盘吗)。
-
-### npm
-
-```powershell
-npm install -g porterai-harness
-porterai start
-```
-
-安装慢可加镜像：
-
-```powershell
-npm install -g porterai-harness --registry=https://registry.npmmirror.com
-```
-
-> 目前不提供 `.exe` 安装包。需要图形化安装器可后续用 Inno Setup / WiX 打包。
-> `porterai init` 仍可用于生成项目配置、`PORTERAI.md` 和示例技能；不初始化也可以直接在 Web 设置里配置。
 
 ---
 

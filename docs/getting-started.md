@@ -63,10 +63,14 @@ porterai --version
 
 > 目前没有 `.exe` 安装包。Windows 可用 PowerShell 安装器、npm 或源码；需要图形化安装器可以后续用 Inno Setup / WiX 打包。
 
-### npm（全平台）
+### npm（尚未发布）
+
+目前 npm 上还没有这个包；请先用上面的 Windows 安装器，或在仓库里 `npm start`。
+发布后才会支持：
 
 ```powershell
 npm install -g porterai-harness
+porterai start
 ```
 
 ### 从源码

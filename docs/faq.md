@@ -29,7 +29,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Prefi
 
 - `scripts/install.ps1`：PowerShell 安装器，支持 `-Prefix` 自定义目录；
 - `scripts/install.cmd`：批处理双击包装器（不是 `.exe`），默认装 C 盘；
-- `npm install -g porterai-harness`：走 npm 全局目录。
+- `npm install -g porterai-harness`：发布到 npm 后可用；目前请用 Windows 安装器或仓库内 `npm start`。
 
 如果需要真正的 `.exe`（带文件夹选择器、开始菜单、卸载项），可以用 Inno Setup 或 WiX 打包，
 但需要考虑 Node 运行时（随包携带会让安装包变大）和代码签名（否则 SmartScreen 会警告）。

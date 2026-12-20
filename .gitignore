@@ -1,0 +1,41 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+*.tsbuildinfo
+
+# PorterAI runtime state (sessions, logs, spills, credentials cache)
+.porterai/
+.porterai-test/
+.porterai-demo/
+
+# local npm cache used in constrained environments
+.npm-cache/
+
+# local private notes (never publish)
+private/
+
+# local configuration / secrets
+.env
+.env.*
+!.env.example
+porterai.config.local.json
+
+# test & coverage artifacts
+coverage/
+.nyc_output/
+test/.tmp/
+*.test.log
+
+# editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# packaging
+*.tgz
+release/

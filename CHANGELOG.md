@@ -1,0 +1,85 @@
+# Changelog
+
+本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
+版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
+
+## [0.1.0] - 2026-12-12
+
+首个公开版本：可安装、可扩展、可审计的本地 AI agent harness。
+
+### Added
+
+**核心运行时**
+
+- 事件日志（`session.v1.jsonl`）+ surface 投影；只追加、可回放、可审计。
+- 上下文压缩：预算估算、安全切点、摘要替换、失败降级。
+- 运行时上下文：每步替换的 user 消息（不污染系统提示词）。
+- 崩溃修复：未闭合 turn / 缺失工具结果补记。
+- 会话锁（pid + host 检测）与原子写。
+- 工具流水线：schema 校验、pre/post waterfall、审批、超时/取消、观察者。
+- 有界并发：并发安全工具分组，结果按调用顺序落账。
+
+**模型**
+
+- OpenAI 兼容适配器：流式、工具调用、重试（429/5xx，尊重 Retry-After）、超时/取消。
+- provider 预设：DeepSeek / OpenAI / OpenRouter / Ollama / LM Studio / vLLM / custom。
+- 离线适配器：scripted / dynamic / mock。
+
+**工具**
+
+- `read_file`、`write_file`（原子写）、`edit_file`、`list_dir`、`glob`、`grep`。
+- `run_cmd`（PowerShell/bash、进程树清理、输出上限）。
+- `web_fetch`（HTML 转文本、SSRF 防护）。
+- `todo_write`、`memory_search`、`skill`。
+
+**安全**
+
+- 沙箱三模式；真实路径解析（Windows junction）；`.git`/`.porterai` 写保护。
+- 命令硬拒绝 + 转审批规则。
+- 审批 fail-closed（无通道/超时/异常均拒绝）。
+- 密钥脱敏、凭据文件（0600）、参数密钥检测。
+- Web 默认回环、非回环强制 token、CSP、静态白名单、请求体上限。
+
+**扩展**
+
+- 插件：本地 `.mjs` / npm 包，注册工具、策略、提示词段落、技能目录。
+- 技能：`SKILL.md` 发现与渐进披露。
+- MCP：stdio 客户端、分页 tools-list、工具桥接、错误传播。
+- 示例：word-count 插件、secret-guard 策略、code-review 技能、echo MCP server。
+
+**多智能体与长时**
+
+- 子代理 spawn/fork、独立会话与观测、并发/深度上限、取消。
+- 后台任务（命令）与完成通知注入。
+- workflow 脚本（agent/parallel/pipeline/phase/log）。
+- 目标状态机（持久化、轮次、变更历史、update_goal）。
+- 调度器（RRULE 子集、停机补发、单实例 daemon）。
+- 跨会话记忆倒排索引（英文词 + 中文二元组、增量索引）。
+
+**界面与运维**
+
+- CLI：19 个命令、流式输出、审批、doctor、demo。
+- Web UI：会话、消息、工具卡片、计划、流式、停止、审批、能力面板。
+- HTTP + SSE API；token 鉴权。
+- 结构化日志（JSONL、脱敏）。
+- Windows 安装器/卸载器（用户级 PATH，无需管理员）。
+- GitHub Actions：Windows/Ubuntu × Node 20/22；Windows 安装器冒烟；tag 发布。
+
+**文档**
+
+- README（中/英）、快速开始、架构、CLI、配置、工具、安全、扩展、多智能体、
+  长时运行、HTTP API、开发、设计取舍（ADR）、FAQ。
+
+### Security
+
+- 默认 `workspace-write` + `approval=auto` + 回环 Web。
+- 修复：Windows junction 可绕过沙箱（`realpathSync.native`）。
+- 修复：等待类工具成功后未清理超时定时器导致进程挂起 100 秒。
+
+### Known limitations
+
+- 进程内 agent，无 OS 级隔离与多租户。
+- 会话列表线性扫描；记忆为 JSON 倒排。
+- 流式 usage 可能缺失（UI 标注估算）。
+- `workflow` 使用 `node:vm`，不是安全边界。
+- Web 全量渲染，长会话性能有限。

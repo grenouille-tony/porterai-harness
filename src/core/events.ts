@@ -1,0 +1,172 @@
+/**
+ * PorterAI Harness · 会话事件
+ *
+ * 一条纪律：**日志是唯一真相，模型历史是投影。**
+ *
+ * - 所有事件只追加，落盘为 JSONL（core/persistence.ts）；
+ * - 只有"消息事件"会进入 surface，从而进入模型历史；
+ * - 压缩与运行时上下文刷新不改写旧行，而是用 `surfaceOp: replace` **遮蔽**旧节点，
+ *   旧行仍可审计、可回放（core/compaction.ts）。
+ *
+ * `todo/updated`、`approval/*`、`compaction/*` 都是 log-only 事件：它们不产生模型消息，
+ * 但让 UI 与审计能看到"计划是什么、谁批准了什么、什么时候压过上下文"。
+ */
+
+import type { ToolCall, TokenUsage } from './types.js'
+
+export type TurnEndReason =
+  | { kind: 'completed' }
+  | { kind: 'max-tokens' }
+  | { kind: 'error'; message: string; code?: string }
+  | { kind: 'aborted'; reason: string }
+  | { kind: 'interrupted' }
+
+/** 用户消息的来源。非 `user` 的来源都会在 UI 里显示成居中的系统提示。 */
+export type MessageSource =
+  | 'user'
+  | 'runtime-context'
+  | 'compact-checkpoint'
+  | 'job-notice'
+  | 'goal-round'
+  | 'system'
+
+/** 消息如何进入 surface。`replace` 的区间是**消息节点的 seq**，两端都包含。 */
+export type SurfaceOp =
+  | 'append'
+  | { op: 'replace'; startSeq: number; endSeq: number }
+
+export interface SurfaceIntent {
+  surfaceOp: SurfaceOp
+  /** replace 时必须列出被遮蔽的全部节点 seq，便于审计与计费 */
+  sourceEventSeqs?: number[]
+}
+
+export type TodoStatus = 'pending' | 'in_progress' | 'completed'
+
+export interface TodoItem {
+  id: string
+  content: string
+  status: TodoStatus
+}
+
+export interface ApprovalSummary {
+  approvalId: string
+  callId: string
+  tool: string
+  reason: string
+  code: string
+}
+
+export interface SessionEventMap {
+  'turn/start': { turn: number }
+  'turn/end': { turn: number; reason: TurnEndReason }
+  'step/start': { turn: number; step: number }
+  'step/end': { turn: number; step: number }
+  'system/message': { text: string }
+  'user/message': { text: string; source: MessageSource }
+  'assistant/message': { text: string; toolCalls: ToolCall[]; usage?: TokenUsage; model?: string }
+  'tool/call': { turn: number; step: number; callId: string; name: string; args: string }
+  'tool/result': {
+    turn: number
+    step: number
+    callId: string
+    name: string
+    content: string
+    isError: boolean
+    durationMs?: number
+    error?: { name: string; code: string }
+  }
+  'todo/updated': { todos: TodoItem[] }
+  'approval/requested': ApprovalSummary
+  'approval/decided': { approvalId: string; approved: boolean; by: string }
+
+  /* ── 压缩：两条 log-only + 一条替换消息 + 一条结束 ───────────────────── */
+  'compaction/start': { compactionId: string; turn: number | null }
+  'compaction/summary': {
+    compactionId: string
+    summary: string
+    shadowedRange: { start: number; end: number }
+    shadowedSeqs: number[]
+    shadowedTokenCount: number
+    provider: string
+    model: string
+  }
+  'compaction/end': { compactionId: string; error?: string }
+}
+
+export type SessionEventType = keyof SessionEventMap
+
+export type SessionEvent = {
+  [K in SessionEventType]: {
+    type: K
+    /** 会话内唯一、从 0 连续递增 */
+    seq: number
+    /** epoch ms */
+    time: number
+    data: SessionEventMap[K]
+    /** 只有消息事件能带：它如何进入消息序列 */
+    surfaceOp?: SurfaceOp
+    /** replace 时被遮蔽的节点 seq */
+    sourceEventSeqs?: number[]
+  }
+}[SessionEventType]
+
+/** 会产出模型可见消息的事件类型（其余事件不进 surface）。 */
+export const SURFACE_EVENT_TYPES: ReadonlySet<SessionEventType> = new Set([
+  'system/message',
+  'user/message',
+  'assistant/message',
+  'tool/result',
+])
+
+export function isSurfaceEventType(type: SessionEventType): boolean {
+  return SURFACE_EVENT_TYPES.has(type)
+}
+
+/** 给 `inspect` / 日志用的一行摘要。 */
+export function describeEvent(event: SessionEvent): string {
+  switch (event.type) {
+    case 'turn/start':
+      return `turn ${event.data.turn}`
+    case 'turn/end':
+      return `turn ${event.data.turn} · ${event.data.reason.kind}${
+        event.data.reason.kind === 'error' ? `: ${event.data.reason.message}` : ''
+      }`
+    case 'step/start':
+    case 'step/end':
+      return `turn ${event.data.turn} step ${event.data.step}`
+    case 'system/message':
+      return `system · ${preview(event.data.text, 50)}`
+    case 'user/message':
+      return `${event.data.source} · ${preview(event.data.text, 50)}`
+    case 'assistant/message': {
+      const calls = event.data.toolCalls.length
+      return `assistant · ${preview(event.data.text, 40)}${calls > 0 ? ` [+${calls} tool call]` : ''}`
+    }
+    case 'tool/call':
+      return `→ ${event.data.name} ${preview(event.data.args, 40)}`
+    case 'tool/result': {
+      const status = event.data.isError ? `error${event.data.error ? `:${event.data.error.code}` : ''}` : 'ok'
+      return `← ${event.data.name} [${status}] ${preview(event.data.content, 40)}`
+    }
+    case 'todo/updated':
+      return `todos ${event.data.todos.length} 项`
+    case 'approval/requested':
+      return `需要批准：${event.data.tool} · ${preview(event.data.reason, 60)}`
+    case 'approval/decided':
+      return `${event.data.approved ? '批准' : '拒绝'} ${event.data.approvalId}（${event.data.by}）`
+    case 'compaction/start':
+      return `compaction ${event.data.compactionId} 开始`
+    case 'compaction/summary':
+      return `摘要 ${event.data.shadowedSeqs.length} 个节点 → 约 ${event.data.shadowedTokenCount} token`
+    case 'compaction/end':
+      return `compaction ${event.data.compactionId} 结束${
+        event.data.error === undefined ? '' : `（${event.data.error}）`
+      }`
+  }
+}
+
+function preview(text: string, limit: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  return flat.length > limit ? `${flat.slice(0, limit)}…` : flat
+}

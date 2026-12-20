@@ -1,0 +1,218 @@
+# 配置
+
+## 优先级
+
+```text
+默认值
+  < ~/.porterai/config.json        用户级默认
+  < <project>/porterai.config.json 项目级
+  < 环境变量
+  < CLI 参数
+```
+
+`porterai config` 会打印实际生效值、合并顺序与告警。未知字段不会让程序崩溃，但拼错的
+**已知字段类型**会被修正并告警（例如 `sandbox: "oops"` 回退为 `read-only`）。
+
+## 最小配置
+
+```json
+{
+  "provider": "deepseek",
+  "model": "deepseek-chat",
+  "sandbox": "workspace-write",
+  "approval": "auto"
+}
+```
+
+`porterai init` 会生成一份带注释的推荐配置（严格 JSON，不支持注释）。
+
+## 字段
+
+### 模型
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `provider` | `deepseek` | `deepseek` / `openai` / `openrouter` / `ollama` / `lmstudio` / `vllm` / `custom` / `mock` |
+| `model` | `deepseek-chat` | 模型名 |
+| `baseUrl` | `https://api.deepseek.com` | OpenAI 兼容端点（不要带尾斜杠） |
+| `apiKeyEnv` | `DEEPSEEK_API_KEY` | 从哪个环境变量取 key |
+| `apiKey` | 空 | 不建议写在项目配置里；用 `porterai auth set` |
+| `headers` | `{}` | 额外请求头（网关需要时） |
+| `temperature` | `0.2` | 采样温度 |
+| `maxOutputTokens` | 未设置 | 传给 `max_tokens` |
+| `requestTimeoutMs` | `180000` | 单次模型请求超时 |
+| `retries` | `2` | 429/5xx/网络错误重试次数（指数退避，尊重 Retry-After） |
+| `streaming` | `true` | 流式输出（瞬态，不落日志） |
+
+### 安全与预算
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `sandbox` | `workspace-write` | `read-only` / `workspace-write` / `danger-full-access` |
+| `approval` | `auto` | `auto`：按策略问；`strict`：所有变更类调用都问；`off`：所有 ask 直接拒绝 |
+| `approvalTimeoutMs` | `300000` | 审批超时（超时视为拒绝） |
+| `maxSteps` | `40` | 单轮最大步数 |
+| `maxParallelToolCalls` | `4` | 单个并行组上限 |
+| `toolTimeoutMs` | `120000` | 单次工具执行超时 |
+| `spillMaxChars` | `12000` | 超过多少字符的结果落盘 |
+| `sessionFsync` | `true` | 每条事件落盘后 fsync |
+| `ignore` | 见下 | 遍历/搜索时忽略的 glob |
+
+默认 `ignore`：
+
+```json
+["**/node_modules/**", "**/.git/**", "**/.porterai/**", "**/dist/**"]
+```
+
+### 压缩
+
+```json
+{
+  "compaction": {
+    "enabled": true,
+    "maxContextTokens": 60000,
+    "keepTail": 8,
+    "reserveTokens": 8000
+  }
+}
+```
+
+触发：估算 token > `maxContextTokens - reserveTokens`。
+`keepTail` 按 surface 消息节点数保留。系统提示词永不压。
+
+### 多智能体
+
+```json
+{ "multiAgent": { "enabled": true, "maxConcurrent": 4, "maxDepth": 2 } }
+```
+
+- `maxConcurrent`：同时运行的子代理数；
+- `maxDepth`：根为 0，达到上限的子代理不再获得 `subagent`/`workflow` 工具。
+
+### 记忆
+
+```json
+{ "memory": { "enabled": true } }
+```
+
+关闭后不注册 `memory_search`，也不建索引。
+
+### Web
+
+```json
+{ "server": { "host": "127.0.0.1", "port": 5678, "token": "optional" } }
+```
+
+- 非回环 host 必须提供 token，否则**启动失败**；
+- token 通过 `Authorization: Bearer` 或 `?token=` 传递（EventSource 不能设 header）。
+
+### 扩展
+
+```json
+{
+  "plugins": ["./examples/plugins/word-count.mjs", "some-npm-plugin"],
+  "skillsDirs": ["skills", "examples/skills"],
+  "mcpServers": [
+    {
+      "name": "echo",
+      "command": "node",
+      "args": ["examples/mcp/echo-server.mjs"],
+      "env": { "TOKEN": "..." },
+      "cwd": "."
+    }
+  ],
+  "instructions": ["PORTERAI.md", "AGENTS.md"]
+}
+```
+
+路径解析：
+
+- 插件相对路径 → 相对**配置文件所在目录**；
+- 技能目录相对路径 → 相对配置文件所在目录；
+- MCP 的 `command` 走 PATH；`args` 与 `cwd` 由子进程解析（默认 workspace）。
+
+### 其它
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `logLevel` | `info` | `debug` / `info` / `warn` / `error` |
+
+## Provider 预设
+
+| provider | 默认端点 | key 环境变量 |
+|---|---|---|
+| `deepseek` | `https://api.deepseek.com` | `DEEPSEEK_API_KEY` |
+| `openai` | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| `openrouter` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
+| `ollama` | `http://127.0.0.1:11434/v1` | 不需要 |
+| `lmstudio` | `http://127.0.0.1:1234/v1` | 不需要 |
+| `vllm` | `http://127.0.0.1:8000/v1` | 不需要 |
+| `custom` | 必须显式 `baseUrl` | `PORTERAI_API_KEY` |
+
+**注意**：如果你把 `provider` 改成 `openai` 却仍用默认 `baseUrl`，程序会落到 OpenAI 的默认端点
+（而不是继续打 DeepSeek），并在 `capabilities` 显示真实端点。反之亦然。
+
+## 配置示例
+
+### DeepSeek + 严格安全
+
+```json
+{
+  "provider": "deepseek",
+  "model": "deepseek-chat",
+  "sandbox": "workspace-write",
+  "approval": "strict",
+  "maxSteps": 30,
+  "compaction": { "maxContextTokens": 48000, "keepTail": 6 }
+}
+```
+
+### 本地 Ollama
+
+```json
+{
+  "provider": "ollama",
+  "model": "qwen2.5-coder:14b",
+  "baseUrl": "http://127.0.0.1:11434/v1",
+  "streaming": true,
+  "requestTimeoutMs": 300000
+}
+```
+
+### 只读分析（演示/代码审查）
+
+```json
+{
+  "sandbox": "read-only",
+  "approval": "strict",
+  "maxSteps": 20,
+  "server": { "host": "127.0.0.1", "port": 5678 }
+}
+```
+
+### CI / 无人值守
+
+```json
+{
+  "sandbox": "workspace-write",
+  "approval": "off",
+  "maxSteps": 15,
+  "server": { "host": "127.0.0.1", "port": 5678 }
+}
+```
+
+`approval=off` 意味着所有需要人批准的调用都会被拒绝（fail-closed），而不是自动放行。
+无人值守场景建议显式把命令规则收紧，而不是打开 `--approve`。
+
+## 环境变量
+
+见 [CLI · 环境变量](cli.md#环境变量)。
+
+## 校验与排错
+
+```powershell
+porterai config     # 生效值 + 来源 + 告警
+porterai doctor     # 目录/key/能力/会话
+```
+
+配置文件不是合法 JSON 时会直接失败并给出行号信息（由解析错误提供）。

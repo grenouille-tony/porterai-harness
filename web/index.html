@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0a0c11" />
+    <title>PorterAI Harness</title>
+    <script src="/assets/theme.js"></script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar" id="sidebar">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M16 2.5 28.5 9.3v13.4L16 29.5 3.5 22.7V9.3Z" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55" />
+            <path d="M11.5 23V9.8h5.7a4.2 4.2 0 0 1 0 8.4h-5.7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="23.2" cy="21.4" r="1.8" fill="currentColor" />
+          </svg>
+          <div class="brand-text">
+            <strong>PorterAI</strong>
+            <span>Harness</span>
+          </div>
+        </div>
+
+        <button class="new-session" id="new-session" type="button">
+          <span class="plus">+</span> 新会话
+        </button>
+
+        <div class="sidebar-heading">
+          <span>会话</span>
+          <button class="icon-button tiny" id="refresh-sessions" type="button" title="刷新列表">↻</button>
+        </div>
+        <nav class="sessions" id="sessions" aria-label="会话列表"></nav>
+
+        <div class="sidebar-footer">
+          <div class="workspace" id="workspace" title="">工作区加载中…</div>
+          <div class="sidebar-meta">
+            <span id="version">PorterAI Harness</span>
+            <button class="link-button" id="caps-btn" type="button">能力与配置</button>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <button class="icon-button mobile-only" id="toggle-sidebar" type="button" aria-label="打开会话列表">☰</button>
+          <div class="title-block">
+            <h1 id="session-title">新会话</h1>
+            <div class="meta-row">
+              <span class="mono" id="session-id"></span>
+              <span class="chip" id="status-chip">空闲</span>
+            </div>
+          </div>
+          <div class="topbar-right">
+            <span class="chip subtle" id="model-chip"></span>
+            <span class="chip subtle" id="sandbox-chip"></span>
+            <span class="usage" id="usage"></span>
+            <button class="icon-button" id="theme-toggle" type="button" title="主题：跟随系统" aria-label="切换主题">◐</button>
+            <button class="icon-button" id="settings-btn" type="button" title="运行设置" aria-label="运行设置">⚙</button>
+            <button class="icon-button" id="caps-btn-2" type="button" title="能力与配置">ⓘ</button>
+          </div>
+        </header>
+
+        <div class="banner hidden" id="banner"></div>
+
+        <section class="transcript" id="transcript" aria-live="polite">
+          <div class="empty" id="empty">
+            <div class="empty-mark">
+              <svg viewBox="0 0 32 32" aria-hidden="true">
+                <path d="M16 2.5 28.5 9.3v13.4L16 29.5 3.5 22.7V9.3Z" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".5" />
+                <path d="M11.5 23V9.8h5.7a4.2 4.2 0 0 1 0 8.4h-5.7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+                <circle cx="23.2" cy="21.4" r="1.7" fill="currentColor" />
+              </svg>
+            </div>
+            <h2>让 agent 在你的仓库里真正干活</h2>
+            <p>读写文件、执行命令、跑测试、调用 MCP、派子代理。每一步都有事件日志、沙箱边界与人工审批。</p>
+            <div class="suggestions">
+              <button type="button" data-prompt="读一下这个项目，给出一份架构说明：核心模块、数据流、扩展点。">梳理项目架构</button>
+              <button type="button" data-prompt="找出这个仓库里最需要修的 3 个问题，给出文件与行号证据，并按严重程度排序。">找出三个问题</button>
+              <button type="button" data-prompt="为最近修改的核心模块补一组测试，先跑通现有测试再改代码。">补一组测试</button>
+              <button type="button" data-prompt="解释这个项目里最复杂的一段代码，画出调用关系。">解释复杂代码</button>
+            </div>
+          </div>
+          <div class="items" id="items"></div>
+          <div class="message assistant streaming hidden" id="live">
+            <div class="markdown" id="live-text"></div>
+            <span class="caret" aria-hidden="true"></span>
+          </div>
+        </section>
+
+        <footer class="composer-wrap">
+          <div class="plan hidden" id="plan"></div>
+          <div class="composer" id="composer">
+            <textarea
+              id="input"
+              rows="1"
+              placeholder="描述任务，Enter 发送，Shift+Enter 换行"
+              aria-label="任务输入"
+            ></textarea>
+            <div class="composer-actions">
+              <span class="hint" id="hint">Enter 发送 · Shift+Enter 换行</span>
+              <button class="danger hidden" id="stop" type="button">停止</button>
+              <button class="primary" id="send" type="button">发送</button>
+            </div>
+          </div>
+          <div class="composer-foot">
+            <span id="turn-info"></span>
+            <span id="counts"></span>
+          </div>
+        </footer>
+      </main>
+    </div>
+
+    <dialog class="dialog" id="approval-dialog">
+      <form method="dialog" class="dialog-body">
+        <div class="dialog-kicker">需要人工批准</div>
+        <h2 id="approval-tool">工具调用</h2>
+        <p class="dialog-reason" id="approval-reason"></p>
+        <div class="dialog-label">参数预览</div>
+        <pre class="dialog-pre" id="approval-args"></pre>
+        <div class="dialog-actions">
+          <button class="ghost" id="approval-deny" value="deny" type="button">拒绝</button>
+          <button class="primary" id="approval-allow" value="allow" type="button">批准并执行</button>
+        </div>
+        <p class="dialog-foot">批准只对这一次调用有效；决定会写入会话日志。</p>
+      </form>
+    </dialog>
+
+    <dialog class="dialog wide" id="caps-dialog">
+      <div class="dialog-body">
+        <div class="dialog-kicker">运行环境</div>
+        <h2>能力与配置</h2>
+        <div id="caps-content" class="caps-content"></div>
+        <div class="dialog-actions">
+          <button class="ghost" id="caps-close" type="button">关闭</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="dialog wide" id="settings-dialog">
+      <div class="dialog-body">
+        <div class="dialog-kicker">当前进程</div>
+        <h2>运行设置</h2>
+        <p class="dialog-reason">
+          工作区与权限由启动参数或配置文件决定；这里只读展示，修改后需要重启服务。
+          重启不会删除已有会话。
+        </p>
+        <div id="settings-content" class="settings-content"></div>
+        <div class="dialog-actions">
+          <button class="ghost" id="settings-close" type="button">关闭</button>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="toasts" id="toasts"></div>
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>

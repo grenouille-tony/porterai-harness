@@ -1,0 +1,277 @@
+/**
+ * PorterAI Harness · agent 循环
+ *
+ * 一轮（turn）= 若干步（step）。每步：收割通知 → 刷新运行时上下文 → 需要时压缩 →
+ * 调模型 → 执行工具（有界并发）→ 落结果。模型不再调用工具时结束。
+ *
+ * 这个循环刻意保持"薄"：它不解析厂商协议、不决定审批、不做沙箱判断。
+ * 那些都在 adapter / pipeline / policies 里——所以换模型不改循环，换安全策略也不改。
+ */
+
+import type { LlmAdapter } from '../llm/adapter.js'
+import type { ToolDefinition, ToolContext } from '../tools/types.js'
+import type { TokenUsage } from './types.js'
+import type { SessionLog } from './session.js'
+import type { MessageSource, SessionEvent, SessionEventMap, SessionEventType, TurnEndReason } from './events.js'
+import type { ToolPipeline, ToolExecution, ToolOutcome } from './pipeline.js'
+import type { SandboxMode } from '../security/sandbox.js'
+import type { Observations } from '../security/observation.js'
+import type { PromptAssembler, PromptContext } from './prompt.js'
+import type { RuntimeContext } from './context.js'
+import type { CompactionOptions, CompactionRecord } from './compaction.js'
+import { compactIfNeeded } from './compaction.js'
+import { planGroups, runGroups } from './concurrency.js'
+import { HarnessError } from './errors.js'
+import { estimateMessagesTokens } from './tokens.js'
+
+export interface LoopHooks {
+  onStep?(turn: number, step: number): void
+  onAssistantDelta?(delta: string): void
+  onToolCall?(call: { id: string; name: string; args: Record<string, unknown> }, turn: number, step: number): void
+  onToolResult?(
+    call: { id: string; name: string; args: Record<string, unknown> },
+    outcome: ToolOutcome,
+    turn: number,
+    step: number,
+  ): void
+  onCompaction?(record: CompactionRecord): void
+  /** 每步开始前的自定义检查（例如服务端发现会话被取消） */
+  beforeStep?(turn: number, step: number): void
+}
+
+export interface LoopOptions {
+  adapter: LlmAdapter
+  tools: readonly ToolDefinition[]
+  session: SessionLog
+  pipeline: ToolPipeline
+  sandbox: SandboxMode
+  observations: Observations
+  prompt: PromptAssembler
+  promptContext: PromptContext
+  runtime: RuntimeContext
+  compaction: CompactionOptions | null
+  cwd: string
+  task: string
+  maxSteps: number
+  /** 工具执行所需的共享上下文（signal/sessionId/cwd 由循环覆盖） */
+  toolContext: ToolContext
+  filesCount?: () => number
+  maxParallelToolCalls?: number
+  /** 每步开头收割的通知（后台任务/子代理完成） */
+  drainNotices?: () => string[]
+  signal?: AbortSignal
+  hooks?: LoopHooks
+  taskSource?: MessageSource
+}
+
+export interface TurnResult {
+  turn: number
+  answer: string
+  steps: number
+  ended: TurnEndReason
+  usage: TokenUsage
+}
+
+export async function runTurn(options: LoopOptions): Promise<TurnResult> {
+  const { session } = options
+  const hooks = options.hooks ?? {}
+  const record = <T extends SessionEventType>(type: T, data: SessionEventMap[T]): SessionEvent =>
+    session.append(type, data)
+
+  const turn = session.nextTurn()
+  const specs = options.tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters,
+  }))
+  const limit = options.maxParallelToolCalls ?? 4
+  const usage: TokenUsage = { input: 0, output: 0, estimated: false }
+  /** 用函数读取，避免 TS 对 `options.signal?.aborted` 做跨 await 的窄化。 */
+  const aborted = (): boolean => options.signal?.aborted === true
+
+  record('turn/start', { turn })
+  const assembly = options.prompt.assemble(options.promptContext)
+  if (session.systemText() !== assembly.text) record('system/message', { text: assembly.text })
+  record('user/message', { text: options.task, source: options.taskSource ?? 'user' })
+
+  let step = 0
+  let stepOpen = false
+  const startedAt = Date.now()
+
+  try {
+    for (step = 1; step <= options.maxSteps; step += 1) {
+      if (aborted()) {
+        const reason: TurnEndReason = { kind: 'aborted', reason: 'user' }
+        record('turn/end', { turn, reason })
+        return { turn, answer: '', steps: step - 1, ended: reason, usage }
+      }
+      hooks.beforeStep?.(turn, step)
+      hooks.onStep?.(turn, step)
+      record('step/start', { turn, step })
+      stepOpen = true
+
+      // ① 收割通知：后台任务/子代理结算后，下一条用户可见消息就是它。
+      for (const text of options.drainNotices?.() ?? []) {
+        record('user/message', { text, source: 'job-notice' })
+      }
+
+      // ② 运行时上下文：替换而不是追加。
+      const contextText = options.runtime.render({
+        turn,
+        step,
+        workspace: options.cwd,
+        sandbox: options.sandbox,
+        files: options.filesCount?.() ?? 0,
+      })
+      const previous = session.lastRuntimeContextNode()
+      const previousEvent = previous === undefined ? undefined : session.eventAt(previous)
+      if (previous === undefined) {
+        record('user/message', { text: contextText, source: 'runtime-context' })
+      } else if (
+        previousEvent?.type !== 'user/message' ||
+        previousEvent.data.text !== contextText
+      ) {
+        session.append(
+          'user/message',
+          { text: contextText, source: 'runtime-context' },
+          { surfaceOp: { op: 'replace', startSeq: previous, endSeq: previous }, sourceEventSeqs: [previous] },
+        )
+      }
+
+      // ③ 上下文预算：在请求之前压，而不是等 400 回来。
+      if (options.compaction !== null) {
+        const compacted = await compactIfNeeded(session, options.compaction)
+        if (compacted !== null) hooks.onCompaction?.(compacted)
+      }
+
+      // ④ 调模型（流式增量是瞬态的，不进日志）。
+      const messages = session.deriveMessages()
+      const response = await options.adapter.call(
+        { messages, tools: specs },
+        {
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+          ...(hooks.onAssistantDelta === undefined ? {} : { onTextDelta: hooks.onAssistantDelta }),
+        },
+      )
+
+      if (response.usage !== undefined) {
+        usage.input += response.usage.input
+        usage.output += response.usage.output
+        if (response.usage.estimated === true) usage.estimated = true
+      } else {
+        usage.input += estimateMessagesTokens(messages)
+        usage.output += response.text.length === 0 ? 0 : Math.ceil(response.text.length / 4)
+        usage.estimated = true
+      }
+
+      record('assistant/message', {
+        text: response.text,
+        toolCalls: response.toolCalls,
+        ...(response.usage === undefined ? {} : { usage: response.usage }),
+        ...(response.model === undefined ? {} : { model: response.model }),
+      })
+
+      if (response.toolCalls.length === 0) {
+        record('step/end', { turn, step })
+        stepOpen = false
+        const reason: TurnEndReason = { kind: 'completed' }
+        record('turn/end', { turn, reason })
+        return { turn, answer: response.text, steps: step, ended: reason, usage }
+      }
+
+      // ⑤ 先给整批调用记 tool/call（执行前记录，日志顺序稳定）。
+      for (const call of response.toolCalls) {
+        record('tool/call', { turn, step, callId: call.id, name: call.name, args: JSON.stringify(call.args) })
+        hooks.onToolCall?.(call, turn, step)
+      }
+
+      // ⑥ 分组：连续的并发安全调用一组，独占调用自成一组。
+      const safe = response.toolCalls.map((call) => {
+        const tool = options.tools.find((candidate) => candidate.name === call.name)
+        return tool?.isConcurrencySafe?.(call.args) === true
+      })
+      const groups = planGroups(safe, limit)
+
+      // ⑦ 按组执行；结果按调用顺序落账。
+      const todoVersionBefore = options.toolContext.todos.version
+      const outcomes = await runGroups(groups, response.toolCalls.length, async (index) => {
+        const call = response.toolCalls[index]
+        if (call === undefined) throw new Error(`内部错误：缺少调用 ${index}`)
+        return await options.pipeline.execute({
+          call,
+          tools: options.tools,
+          cwd: options.cwd,
+          sessionId: session.id,
+          turn,
+          step,
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+          run: async (args, exec, signal) => {
+            const tool = options.tools.find((candidate) => candidate.name === exec.tool.name)
+            if (tool === undefined) throw new HarnessError('TOOL_FAILED', `未知工具: ${exec.tool.name}`)
+            return await tool.execute(args, {
+              ...options.toolContext,
+              cwd: options.cwd,
+              sessionId: session.id,
+              mode: options.sandbox,
+              observations: options.observations,
+              signal,
+            })
+          },
+        })
+      })
+
+      for (const [index, call] of response.toolCalls.entries()) {
+        const outcome = outcomes[index]
+        if (outcome === undefined) continue
+        record('tool/result', {
+          turn,
+          step,
+          callId: call.id,
+          name: call.name,
+          content: outcome.content,
+          isError: outcome.isError,
+          ...(outcome.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
+          ...(outcome.error === undefined ? {} : { error: outcome.error }),
+        })
+        hooks.onToolResult?.(call, outcome, turn, step)
+      }
+
+      // ⑧ 计划变化 → 一条 log-only 事件（UI 显示进度，审计可对照）。
+      if (options.toolContext.todos.version !== todoVersionBefore) {
+        record('todo/updated', { todos: options.toolContext.todos.list() })
+      }
+
+      record('step/end', { turn, step })
+      stepOpen = false
+
+      if (aborted()) {
+        const reason: TurnEndReason = { kind: 'aborted', reason: 'user' }
+        record('turn/end', { turn, reason })
+        return { turn, answer: '', steps: step, ended: reason, usage }
+      }
+    }
+
+    const reason: TurnEndReason = { kind: 'aborted', reason: 'max-steps' }
+    record('turn/end', { turn, reason })
+    return { turn, answer: '', steps: options.maxSteps, ended: reason, usage }
+  } catch (error) {
+    if (stepOpen) record('step/end', { turn, step })
+    if (error instanceof HarnessError && error.code === 'LLM_ABORTED') {
+      const reason: TurnEndReason = { kind: 'aborted', reason: 'user' }
+      record('turn/end', { turn, reason })
+      return { turn, answer: '', steps: step, ended: reason, usage }
+    }
+    const message = error instanceof Error ? error.message : String(error)
+    const code = error instanceof HarnessError ? error.code : undefined
+    const reason: TurnEndReason = { kind: 'error', message, ...(code === undefined ? {} : { code }) }
+    record('turn/end', { turn, reason })
+    throw error
+  } finally {
+    options.toolContext.logger.debug('turn finished', {
+      turn,
+      step,
+      elapsedMs: Date.now() - startedAt,
+      usage,
+    })
+  }
+}

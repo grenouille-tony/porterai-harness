@@ -1,0 +1,349 @@
+/**
+ * PorterAI Harness · OpenAI 兼容适配器
+ *
+ * 一个适配器覆盖 DeepSeek / OpenAI / OpenRouter / Ollama / vLLM / LM Studio 等
+ * 所有说 Chat Completions 协议的服务。换厂商通常只需要改 `baseUrl` + `model`。
+ *
+ * 生产细节：
+ *   - **流式**：逐 token 回调 `onTextDelta`，同时累积 tool_calls 片段；整段文本只在提交时落日志；
+ *   - **重试**：429/5xx/网络错误指数退避，尊重 `Retry-After`；一旦已经输出过 token 就不再重试
+ *     （否则用户会看到重复文本）；
+ *   - **超时/取消**：每次尝试独立超时；用户取消时抛 `LLM_ABORTED`，不做无意义重试；
+ *   - **坏 JSON 参数**：不炸循环，把原文塞进 `__parseError` 交给 schema 校验报 INVALID_ARGS。
+ */
+
+import { HarnessError } from '../core/errors.js'
+import { estimateMessagesTokens, estimateTokens } from '../core/tokens.js'
+import { redactValue } from '../security/redact.js'
+import type { Message, ToolCall } from '../core/types.js'
+import type { AdapterFactoryContext, LlmAdapter, LlmCallOptions, LlmRequest, LlmResponse } from './adapter.js'
+import { parseSse } from './sse.js'
+
+interface WireToolCall {
+  id?: string
+  type?: 'function'
+  function?: { name?: string; arguments?: string }
+  /** 流式增量里的索引 */
+  index?: number
+}
+
+interface WireMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string | null
+  tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>
+  tool_call_id?: string
+}
+
+interface ChatCompletionChunk {
+  model?: string
+  choices?: Array<{
+    delta?: { content?: string | null; tool_calls?: WireToolCall[] }
+    message?: { content?: string | null; tool_calls?: WireToolCall[] }
+    finish_reason?: string | null
+  }>
+  usage?: { prompt_tokens?: number; completion_tokens?: number }
+}
+
+const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504])
+
+export function createOpenAiAdapter(context: AdapterFactoryContext, id = 'openai'): LlmAdapter {
+  return {
+    id,
+    name: `${id}:${context.model}`,
+    async call(request: LlmRequest, options: LlmCallOptions = {}): Promise<LlmResponse> {
+      if (context.apiKey === '' && !isLocalEndpoint(context.baseUrl)) {
+        throw new HarnessError(
+          'LLM_NO_API_KEY',
+          `缺少 API key（${context.baseUrl}）。请设置 DEEPSEEK_API_KEY / PORTERAI_API_KEY，` +
+            '或运行 `porterai auth set`；离线体验可加 --mock。',
+        )
+      }
+
+      const streaming = context.streaming && options.onTextDelta !== undefined
+      let attempt = 0
+      let emittedAny = false
+
+      while (true) {
+        try {
+          const response = await fetchOnce(context, request, options, streaming, () => {
+            emittedAny = true
+          })
+          if (response.usage === undefined) {
+            response.usage = {
+              input: estimateMessagesTokens(request.messages),
+              output: estimateTokens(response.text),
+              estimated: true,
+            }
+          }
+          if (response.model === undefined) response.model = context.model
+          return response
+        } catch (error) {
+          const retryable = error instanceof HarnessError && error.retryable
+          if (!retryable || attempt >= context.retries || emittedAny || options.signal?.aborted === true) throw error
+          const delay = backoffMs(attempt, error)
+          attempt += 1
+          await sleep(delay, options.signal)
+        }
+      }
+    },
+  }
+}
+
+async function fetchOnce(
+  context: AdapterFactoryContext,
+  request: LlmRequest,
+  options: LlmCallOptions,
+  streaming: boolean,
+  markEmitted: () => void,
+): Promise<LlmResponse> {
+  const controller = new AbortController()
+  const onAbort = (): void => controller.abort()
+  if (options.signal?.aborted === true) controller.abort()
+  options.signal?.addEventListener('abort', onAbort, { once: true })
+  const timer = setTimeout(() => controller.abort(), context.requestTimeoutMs)
+
+  const body: Record<string, unknown> = {
+    model: context.model,
+    messages: toWireMessages(request.messages),
+    temperature: context.temperature,
+    stream: streaming,
+  }
+  if (request.tools.length > 0) {
+    body.tools = request.tools.map((tool) => ({
+      type: 'function',
+      function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+    }))
+    body.tool_choice = 'auto'
+  }
+  if (context.maxOutputTokens !== undefined) body.max_tokens = context.maxOutputTokens
+
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    accept: streaming ? 'text/event-stream' : 'application/json',
+    ...context.headers,
+  }
+  if (context.apiKey !== '') headers.authorization = `Bearer ${context.apiKey}`
+
+  try {
+    const response = await fetch(`${context.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '')
+      const retryAfter = Number(response.headers.get('retry-after') ?? '')
+      throw new HarnessError(
+        'LLM_HTTP_ERROR',
+        `模型请求失败 ${response.status} ${response.statusText}: ${redactValue(detail.slice(0, 800))}`,
+        {
+          retryable: RETRYABLE_STATUS.has(response.status),
+          details: {
+            status: response.status,
+            ...(Number.isFinite(retryAfter) ? { retryAfter } : {}),
+          },
+        },
+      )
+    }
+
+    if (streaming) {
+      return await readStream(response, context.model, options.onTextDelta!, markEmitted)
+    }
+    const json = (await response.json()) as ChatCompletionChunk
+    const choice = json.choices?.[0]
+    const message = choice?.message
+    const text = normalizeContent(message?.content)
+    const toolCalls = parseToolCalls(message?.tool_calls ?? [])
+    return {
+      text,
+      toolCalls,
+      ...(json.usage === undefined
+        ? {}
+        : {
+            usage: {
+              input: json.usage.prompt_tokens ?? 0,
+              output: json.usage.completion_tokens ?? 0,
+            },
+          }),
+      ...(choice?.finish_reason === undefined || choice.finish_reason === null
+        ? {}
+        : { finishReason: choice.finish_reason }),
+      model: json.model ?? context.model,
+    }
+  } catch (error) {
+    if (error instanceof HarnessError) throw error
+    if (controller.signal.aborted) {
+      if (options.signal?.aborted === true) {
+        throw new HarnessError('LLM_ABORTED', '模型请求已被取消', { retryable: false })
+      }
+      throw new HarnessError(
+        'LLM_TIMEOUT',
+        `模型请求超过 ${context.requestTimeoutMs}ms 未完成（baseUrl=${context.baseUrl}）`,
+        { retryable: true },
+      )
+    }
+    const cause = error instanceof Error ? error.message : String(error)
+    throw new HarnessError('LLM_HTTP_ERROR', `无法连接模型服务（${context.baseUrl}）：${cause}`, {
+      retryable: true,
+      cause: error,
+    })
+  } finally {
+    clearTimeout(timer)
+    options.signal?.removeEventListener('abort', onAbort)
+  }
+}
+
+async function readStream(
+  response: Response,
+  model: string,
+  onTextDelta: (delta: string) => void,
+  markEmitted: () => void,
+): Promise<LlmResponse> {
+  let text = ''
+  let finishReason: string | undefined
+  let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined
+  const toolAcc = new Map<number, { id?: string; name: string; args: string }>()
+
+  for await (const message of parseSse(response.body)) {
+    if (message.data.trim() === '[DONE]') break
+    let chunk: ChatCompletionChunk
+    try {
+      chunk = JSON.parse(message.data) as ChatCompletionChunk
+    } catch {
+      // 少数网关会插非 JSON 的 keep-alive 行：忽略，不炸整轮。
+      continue
+    }
+    if (chunk.usage !== undefined) usage = chunk.usage
+    const choice = chunk.choices?.[0]
+    if (choice === undefined) continue
+    if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
+      finishReason = choice.finish_reason
+    }
+    const delta = choice.delta
+    if (delta?.content !== undefined && delta.content !== null && delta.content !== '') {
+      text += delta.content
+      markEmitted()
+      onTextDelta(delta.content)
+    }
+    for (const call of delta?.tool_calls ?? []) {
+      const index = call.index ?? 0
+      const entry = toolAcc.get(index) ?? { name: '', args: '' }
+      if (call.id !== undefined) entry.id = call.id
+      if (call.function?.name !== undefined) entry.name += call.function.name
+      if (call.function?.arguments !== undefined) entry.args += call.function.arguments
+      toolAcc.set(index, entry)
+    }
+  }
+
+  const toolCalls: ToolCall[] = []
+  for (const [index, entry] of [...toolAcc.entries()].sort((a, b) => a[0] - b[0])) {
+    if (entry.name === '') continue
+    toolCalls.push({
+      id: entry.id ?? `call_${index}`,
+      name: entry.name,
+      args: parseToolArgs(entry.args),
+    })
+  }
+
+  return {
+    text,
+    toolCalls,
+    ...(usage === undefined
+      ? {}
+      : { usage: { input: usage.prompt_tokens ?? 0, output: usage.completion_tokens ?? 0 } }),
+    ...(finishReason === undefined ? {} : { finishReason }),
+    model,
+  }
+}
+
+function toWireMessages(messages: readonly Message[]): WireMessage[] {
+  const out: WireMessage[] = []
+  for (const message of messages) {
+    if (message.role === 'tool') {
+      const prefix = message.isError === true ? '[tool error] ' : ''
+      out.push({
+        role: 'tool',
+        content: `${prefix}${message.text}`,
+        tool_call_id: message.toolCallId ?? '',
+      })
+      continue
+    }
+    if (message.role === 'assistant') {
+      const toolCalls = (message.toolCalls ?? []).map((call, index) => ({
+        id: call.id === '' ? `call_${index}` : call.id,
+        type: 'function' as const,
+        function: { name: call.name, arguments: JSON.stringify(call.args) },
+      }))
+      out.push({
+        role: 'assistant',
+        content: message.text === '' && toolCalls.length > 0 ? null : message.text,
+        ...(toolCalls.length === 0 ? {} : { tool_calls: toolCalls }),
+      })
+      continue
+    }
+    out.push({ role: message.role === 'system' ? 'system' : 'user', content: message.text })
+  }
+  return out
+}
+
+function parseToolCalls(raw: readonly WireToolCall[]): ToolCall[] {
+  const out: ToolCall[] = []
+  raw.forEach((call, index) => {
+    const name = call.function?.name
+    if (name === undefined || name === '') return
+    out.push({
+      id: call.id === undefined || call.id === '' ? `call_${index}` : call.id,
+      name,
+      args: parseToolArgs(call.function?.arguments ?? ''),
+    })
+  })
+  return out
+}
+
+function parseToolArgs(raw: string): Record<string, unknown> {
+  if (raw === '') return {}
+  try {
+    const value: unknown = JSON.parse(raw)
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : { __unexpected: value }
+  } catch {
+    // 模型偶尔给出坏 JSON：交给 schema 校验报 INVALID_ARGS，而不是炸掉整轮。
+    return { __parseError: raw }
+  }
+}
+
+function normalizeContent(content: string | null | undefined): string {
+  return content ?? ''
+}
+
+function isLocalEndpoint(baseUrl: string): boolean {
+  return /localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]/.test(baseUrl)
+}
+
+function backoffMs(attempt: number, error: unknown): number {
+  if (error instanceof HarnessError && typeof error.details.retryAfter === 'number') {
+    return Math.min(30_000, Math.max(0, error.details.retryAfter * 1_000))
+  }
+  return Math.min(8_000, 500 * 2 ** attempt + Math.floor(Math.random() * 250))
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted === true) {
+      reject(new HarnessError('LLM_ABORTED', '模型请求已被取消'))
+      return
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      reject(new HarnessError('LLM_ABORTED', '模型请求已被取消'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}

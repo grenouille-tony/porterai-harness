@@ -1,0 +1,46 @@
+name: Bug report
+description: Something is broken or behaves unexpectedly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please run `porterai doctor` and paste the output (it contains no API keys).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the exact command and the observed result.
+      placeholder: |
+        Command: porterai run "read README.md"
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: porterai doctor output
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant session evidence
+      description: |
+        Session files live in `.porterai/sessions/<id>/session.v1.jsonl`.
+        Paste only the relevant lines; remove secrets first.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `porterai --version`
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS / Node
+      placeholder: Windows 11 24H2 · Node 22.22.0
+    validations:
+      required: true

@@ -1,0 +1,48 @@
+/**
+ * PorterAI Harness · 对话词汇表
+ *
+ * agent 的本质是"把模型说的话变成结构化动作"。这一层刻意与厂商解耦：
+ * 循环、日志、投影、UI 都只说这套词汇，换模型只换适配器（src/llm/*）。
+ *
+ * 与 OpenAI 协议的关键差异（也是我们坚持自己定义词汇的理由）：
+ *   1. `isError` 是工具结果的结构化字段，而不是靠文本前缀暗示；
+ *   2. assistant 可以**同时**有文本与工具调用（"边说边做"）；
+ *   3. 工具结果是一条独立消息，`toolCallId` 把它与调用配对。
+ */
+
+export type Role = 'system' | 'user' | 'assistant' | 'tool'
+
+export interface ToolCall {
+  /** 调用 id：工具结果必须带回来，模型才知道这是对哪次调用的回答 */
+  id: string
+  name: string
+  /** 已解析成对象的参数；校验发生在工具流水线（core/pipeline.ts） */
+  args: Record<string, unknown>
+}
+
+export interface Message {
+  role: Role
+  text: string
+  toolCalls?: ToolCall[]
+  /** role === 'tool' 时，指向它回应的调用 */
+  toolCallId?: string
+  /**
+   * 工具失败时置 true。失败不是异常，而是一种要交回给模型的结果——
+   * 模型看到"文件不存在"才会去列目录，看到"命令报错"才会去修。
+   */
+  isError?: boolean
+}
+
+/** 工具的对外声明，会被翻译成 JSON Schema 放进请求。 */
+export interface ToolSpec {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+}
+
+export interface TokenUsage {
+  input: number
+  output: number
+  /** 流式响应没有 usage 时由本地估算，UI 会标注 ≈ */
+  estimated?: boolean
+}

@@ -1,0 +1,228 @@
+# 工具参考
+
+> 工具是模型与真实世界交互的唯一通道。每个工具都经过同一条流水线：参数校验 → 安全策略 →
+> （可能的）审批 → 执行（超时/取消）→ 后置策略 → 结果落账。
+
+## 通用约定
+
+- **路径**：相对工作目录；也可写绝对路径，但必须落在沙箱允许范围内。
+- **错误**：失败不抛异常给进程，而是返回 `isError: true` + 错误码（模型能看到并修正）。
+- **输出上限**：单条结果超过 `spillMaxChars` 会落盘，模型收到预览 + locator。
+- **变量**：Windows 用 PowerShell 语法；macOS/Linux 用 bash。
+
+错误码（部分）：
+
+| 错误码 | 含义 |
+|---|---|
+| `INVALID_ARGS` | 参数不符合 schema |
+| `FS_NOT_OBSERVED` | 写前没读过该路径 |
+| `FS_STALE_VERSION` | 读之后文件又变了 |
+| `ENOENT` / `EISDIR` / `BINARY_FILE` | 文件不存在/是目录/二进制 |
+| `EDIT_NOT_FOUND` / `EDIT_NOT_UNIQUE` | 精确替换找不到/不唯一 |
+| `DENIED_BY_POLICY` / `PROTECTED_PATH` | 策略或受保护目录拒绝 |
+| `APPROVAL_REQUIRED` / `APPROVAL_UNAVAILABLE` / `APPROVAL_REJECTED` | 审批相关 |
+| `TOOL_TIMEOUT` / `TOOL_ABORTED` / `TOOL_FAILED` | 执行阶段 |
+| `MCP_ERROR` / `MCP_TIMEOUT` / `MCP_TOOL_ERROR` | MCP |
+
+## 文件
+
+### `read_file`
+
+```json
+{ "path": "src/main.ts", "offset": 1, "limit": 2000 }
+```
+
+- `offset` 1-based，`limit` 最多 5000 行；
+- 成功记录"已观测"（mtime + size）；
+- 读不存在的路径会记录"确认不存在"并返回 `ENOENT`，随后可直接 `write_file`；
+- 二进制/超大文件（>5MB）拒绝。
+
+### `write_file`
+
+```json
+{ "path": "notes.md", "content": "..." }
+```
+
+- **必须先 `read_file`**（读不存在的路径也算），否则 `FS_NOT_OBSERVED`；
+- 原子写：临时文件 + rename；
+- 自动创建父目录；
+- 记录新的观测，便于后续 `edit_file`。
+
+### `edit_file`
+
+```json
+{ "path": "src/a.ts", "old_string": "foo", "new_string": "bar", "replace_all": false }
+```
+
+- `old_string` 必须精确匹配（含缩进、换行）；
+- 默认必须唯一；不唯一用 `replace_all` 或提供更长片段；
+- 改前必须读过，且文件不能已变化。
+
+### `list_dir`
+
+```json
+{ "path": "." }
+```
+
+列出一层，目录优先；隐藏 `.git` / `node_modules` / `.porterai`；最多 500 项。
+
+### `glob`
+
+```json
+{ "pattern": "src/**/*.ts", "path": ".", "max_results": 200 }
+```
+
+支持 `**`、`*`、`?`、`{a,b}`；自动跳过忽略目录；返回工作目录相对路径。
+
+### `grep`
+
+```json
+{ "pattern": "DENIED_BY_POLICY", "path": "src", "include": "*.ts", "ignore_case": true, "max_results": 200 }
+```
+
+返回 `path:line: text`；单文件最多 2MB；最多 1000 条。
+
+## 命令
+
+### `run_cmd`
+
+```json
+{ "command": "npm test", "timeout_ms": 60000 }
+```
+
+- Windows：优先 `pwsh`，回退 `powershell.exe`；其它平台 `bash -lc`；
+- 返回退出码、stdout+stderr、耗时；
+- 超时/取消会杀**进程树**；
+- 危险命令硬拒绝；敏感命令转审批（见 [安全](security.md)）；
+- 输出上限 256KB，超出截断（并可由 post 策略落盘）。
+
+### 后台任务
+
+| 工具 | 参数 | 说明 |
+|---|---|---|
+| `bg_task` | `command`、`label?`、`timeout_ms?` | 后台执行命令，立即返回 job id |
+| `job_list` | — | 列出任务状态 |
+| `job_output` | `id`、`wait?`、`timeout_ms?` | 读取输出；可等待（默认 30s） |
+| `job_kill` | `id` | 终止任务（杀进程树） |
+
+完成通知会在父循环的下一步自动注入（`job-notice`），不需要轮询。
+
+## 网页
+
+### `web_fetch`
+
+```json
+{ "url": "https://example.com/docs", "max_chars": 20000 }
+```
+
+- 只允许 http/https；
+- 拒绝 localhost、私网、链路本地地址（SSRF 防护），重定向逐跳校验；
+- 2MB / 30s 上限；
+- HTML 自动去脚本/样式/标签并解常见实体，返回标题、状态、正文。
+
+> 没有内置 `web_search`：搜索需要额外 provider 与计费，建议通过 MCP 接入你信任的搜索服务。
+
+## 计划
+
+### `todo_write`
+
+```json
+{
+  "todos": [
+    { "id": "1", "content": "定位失败测试", "status": "in_progress" },
+    { "id": "2", "content": "修复并验证", "status": "pending" }
+  ]
+}
+```
+
+整块替换；状态 `pending` / `in_progress` / `completed`；最多 50 项。
+变化写入 `todo/updated`，Web 顶部显示计划进度。
+
+## 记忆
+
+### `memory_search`
+
+```json
+{ "query": "退款政策", "limit": 5 }
+```
+
+返回带 `sessionId` 的原文片段。模型引用时应标出处；不要把检索结果当成"自己记得"。
+
+## 技能
+
+### `skill`
+
+```json
+{ "name": "code-review" }
+```
+
+系统提示词只列出技能名与描述；调用后返回完整正文。技能由 `skillsDirs` 发现。
+
+## 多智能体
+
+> 仅在 `multiAgent.enabled` 且当前深度未达上限时注册。
+
+### `subagent`
+
+```json
+{ "task": "调研 src/ 里的错误处理并列出问题", "fork": false }
+```
+
+- `fork=false`（默认）：干净上下文；
+- `fork=true`：复制父会话事件（"接着刚才的上下文"）；
+- 立即返回名字；子代理有独立会话、独立日志、独立观测。
+
+### `wait_agent` / `list_agents` / `cancel_agent`
+
+```json
+{ "name": "agent-1", "timeout_ms": 100000 }
+```
+
+`wait_agent` 不传 `name` 时等所有子代理；超时返回当前状态而不是报错。
+
+### `workflow`
+
+```json
+{
+  "script": "const a = await agent('任务 A'); const b = await agent('任务 B'); return [a,b];"
+}
+```
+
+可用：`agent(task)`、`parallel(thunks)`、`pipeline(items, ...stages)`、`log(msg)`、`phase(title)`、`args`。
+脚本最长 20000 字符，执行上限 120s，`agent()` 受并发上限约束。
+
+> `workflow` 用 `node:vm`，不是安全沙箱。只用于本地可信脚本。
+
+## 目标
+
+### `update_goal`
+
+仅在 `porterai goal run` 的会话里注册：
+
+```json
+{ "status": "blocked", "note": "缺少上周出库数据" }
+```
+
+- `complete`：目标完成；
+- `blocked`：必须写 note（缺什么）；
+- `paused`：等人工决策；
+- `active`：继续续跑。
+
+## MCP 工具
+
+命名：`mcp__<server>__<tool>`（非法字符替换为 `_`，最长 64，超长带 hash）。
+
+它们自动获得：
+
+- JSON Schema 参数校验；
+- 沙箱/审批（MCP 工具声明为不修改本地文件，但仍受命令策略与超时约束）；
+- 超时与取消（取消会 abort 请求）；
+- 大输出落盘。
+
+## 工具设计建议（写给扩展作者）
+
+1. 声明 `mutating: true` 与 `paths()`，否则沙箱保护不到你的工具；
+2. 只读且无共享状态的工具才声明 `isConcurrencySafe: true`；
+3. 失败用 `ToolFailure(code, message)`，错误码稳定、消息可操作；
+4. 输出有界：大结果交给 spill，不要把整页 HTML/整个文件塞回模型；
+5. 不要自己判沙箱/审批——那是流水线的职责。

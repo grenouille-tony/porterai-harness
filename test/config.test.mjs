@@ -1,0 +1,139 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { loadConfig } from '../dist/core/config.js'
+
+function tempDir() {
+  return mkdtempSync(join(tmpdir(), 'porterai-config-'))
+}
+
+test('配置：默认值安全（workspace-write / 本地 server / deepseek）', () => {
+  const dir = tempDir()
+  try {
+    const loaded = loadConfig({ cwd: dir, isolated: true })
+    assert.equal(loaded.config.provider, 'deepseek')
+    assert.equal(loaded.config.sandbox, 'workspace-write')
+    assert.equal(loaded.config.approval, 'auto')
+    assert.equal(loaded.config.server.host, '127.0.0.1')
+    assert.equal(loaded.config.compaction.enabled, true)
+    assert.equal(loaded.config.workspace, dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('配置：项目文件覆盖默认值，环境变量再覆盖文件', () => {
+  const dir = tempDir()
+  try {
+    writeFileSync(
+      join(dir, 'porterai.config.json'),
+      JSON.stringify({
+        model: 'from-file',
+        sandbox: 'read-only',
+        maxSteps: 7,
+        compaction: { maxContextTokens: 1234 },
+        server: { port: 6001 },
+      }),
+    )
+    const fromFile = loadConfig({ cwd: dir, isolated: true })
+    assert.equal(fromFile.config.model, 'from-file')
+    assert.equal(fromFile.config.sandbox, 'read-only')
+    assert.equal(fromFile.config.maxSteps, 7)
+    assert.equal(fromFile.config.compaction.maxContextTokens, 1234)
+    assert.equal(fromFile.config.server.port, 6001)
+    assert.ok(fromFile.sources.some((source) => source.includes('porterai.config.json')))
+
+    process.env.PORTERAI_MODEL = 'from-env'
+    process.env.PORTERAI_SANDBOX = 'danger-full-access'
+    try {
+      const fromEnv = loadConfig({ cwd: dir, isolated: true })
+      assert.equal(fromEnv.config.model, 'from-env')
+      assert.equal(fromEnv.config.sandbox, 'danger-full-access')
+    } finally {
+      delete process.env.PORTERAI_MODEL
+      delete process.env.PORTERAI_SANDBOX
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('配置：CLI flag 优先级最高', () => {
+  const dir = tempDir()
+  try {
+    writeFileSync(join(dir, 'porterai.config.json'), JSON.stringify({ model: 'file-model' }))
+    const loaded = loadConfig({
+      cwd: dir,
+      isolated: true,
+      flags: { model: 'flag-model', maxSteps: 3, sandbox: 'read-only' },
+    })
+    assert.equal(loaded.config.model, 'flag-model')
+    assert.equal(loaded.config.maxSteps, 3)
+    assert.equal(loaded.config.sandbox, 'read-only')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('配置：非法 sandbox / approval 回退并给出告警', () => {
+  const dir = tempDir()
+  try {
+    writeFileSync(join(dir, 'porterai.config.json'), JSON.stringify({ sandbox: 'oops', approval: 'sometimes' }))
+    const loaded = loadConfig({ cwd: dir, isolated: true })
+    assert.equal(loaded.config.sandbox, 'read-only')
+    assert.equal(loaded.config.approval, 'auto')
+    assert.equal(loaded.warnings.length >= 2, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('配置：非回环地址没有 token 时拒绝启动', () => {
+  const dir = tempDir()
+  try {
+    writeFileSync(join(dir, 'porterai.config.json'), JSON.stringify({ server: { host: '0.0.0.0' } }))
+    assert.throws(() => loadConfig({ cwd: dir, isolated: true }), /token/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('配置：空 token 视为未设置，非回环地址仍然拒绝启动', () => {
+  const dir = tempDir()
+  try {
+    writeFileSync(
+      join(dir, 'porterai.config.json'),
+      JSON.stringify({ server: { host: '0.0.0.0', token: '   ' } }),
+    )
+    assert.throws(() => loadConfig({ cwd: dir, isolated: true }), /token/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('配置：非法 JSON 大声失败', () => {
+  const dir = tempDir()
+  try {
+    writeFileSync(join(dir, 'porterai.config.json'), '{ not json')
+    assert.throws(() => loadConfig({ cwd: dir, isolated: true }), /合法 JSON/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('配置：API key 从环境变量解析并脱敏', () => {
+  const dir = tempDir()
+  try {
+    process.env.DEEPSEEK_API_KEY = 'test-key-not-a-real-secret'
+    try {
+      const loaded = loadConfig({ cwd: dir, isolated: true })
+      assert.equal(loaded.config.apiKey, 'test-key-not-a-real-secret')
+    } finally {
+      delete process.env.DEEPSEEK_API_KEY
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

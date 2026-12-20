@@ -1,0 +1,185 @@
+# Web UI 与 HTTP API
+
+## 启动
+
+```powershell
+porterai serve
+# Web UI: http://127.0.0.1:5678
+```
+
+```powershell
+porterai serve --port 6000
+porterai serve --host 0.0.0.0 --token "long-random-token"
+```
+
+- 默认只监听 `127.0.0.1`；
+- 非回环 host 必须提供 token；
+- 带 token 的启动会打印 `http://127.0.0.1:5678/?token=...`；
+- 页面会把 token 存到 `sessionStorage` 并从地址栏移除。
+
+## UI 能力
+
+- 会话列表（按创建时间倒序；子代理默认隐藏）
+- 新建会话、切换会话、深链 `?session=<id>`
+- 消息流（安全 Markdown 渲染）
+- 工具卡片：名称/耗时/参数/结果，失败标红，可折叠
+- 计划进度（来自 `todo/updated`）
+- 流式 token 输出（瞬态，不落日志）
+- 停止当前轮次
+- 审批弹窗（批准/拒绝，决定写入日志）
+- 能力面板（工具/技能/插件/MCP/参数）
+- 深色 / 浅色 / 跟随系统主题（右上角切换；选择保存在 localStorage）
+- 运行设置面板（工作区、沙箱、审批、模型只读展示 + 以不同权限重启的命令）
+- 运行状态与 token 用量
+
+## 鉴权
+
+设置了 token 时，所有 `/api/*` 需要：
+
+```http
+Authorization: Bearer <token>
+```
+
+或（EventSource 不能设 header）：
+
+```text
+/api/sessions/:id/stream?token=<token>
+```
+
+静态资源（`/`、`/assets/*`）不需要 token——它们不含数据。
+
+## 路由
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/` | Web UI |
+| GET | `/assets/*` | 静态资源（白名单） |
+| GET | `/api/health` | 健康检查 |
+| GET | `/api/config` | 生效配置（脱敏） |
+| GET | `/api/capabilities` | 工具/技能/插件/MCP |
+| GET | `/api/sessions?all=1` | 会话列表（`all=1` 含子代理） |
+| POST | `/api/sessions` | 新建会话 |
+| GET | `/api/sessions/:id` | 投影视图（渲染唯一数据源） |
+| GET | `/api/sessions/:id/events?limit=500` | 最近事件（脱敏） |
+| GET | `/api/sessions/:id/stream` | SSE |
+| POST | `/api/sessions/:id/messages` | `{ "text": "..." }` → 202 |
+| POST | `/api/sessions/:id/cancel` | 取消当前轮 |
+| POST | `/api/sessions/:id/close` | 关闭运行时、释放文件锁 |
+| GET | `/api/approvals` | 待审批列表 |
+| POST | `/api/approvals/:id` | `{ "approved": true }` |
+
+## 示例
+
+### 健康检查
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:5678/api/health
+```
+
+```json
+{ "ok": true, "version": "0.1.0", "uptimeMs": 5321, "sessions": 0, "activeRuns": 0, "pendingApprovals": 0, "host": "127.0.0.1", "port": 5678 }
+```
+
+### 新建会话并运行
+
+```powershell
+$s = Invoke-RestMethod -Method Post http://127.0.0.1:5678/api/sessions -ContentType application/json -Body '{}'
+Invoke-RestMethod -Method Post "http://127.0.0.1:5678/api/sessions/$($s.id)/messages" `
+  -ContentType application/json -Body '{"text":"总结这个项目"}' -StatusCodeVariable code
+$code    # 202
+Invoke-RestMethod "http://127.0.0.1:5678/api/sessions/$($s.id)"
+```
+
+### 投影响应
+
+```json
+{
+  "session": { "id": "s-...", "title": "...", "cwd": "D:\\proj", "createdAt": 0, "updatedAt": 0, "model": "deepseek-chat" },
+  "items": [
+    { "kind": "message", "seq": 2, "role": "user", "text": "...", "at": 0 },
+    { "kind": "tool", "seq": 5, "callId": "c1", "name": "read_file", "args": "{\"path\":\"README.md\"}", "result": "...", "isError": false, "durationMs": 4, "at": 0 },
+    { "kind": "notice", "seq": 7, "source": "job-notice", "text": "...", "at": 0 },
+    { "kind": "compaction", "seq": 9, "shadowed": 12, "summary": "...", "at": 0 }
+  ],
+  "status": { "state": "ended", "turn": 1, "step": 3, "endedWith": "completed" },
+  "counts": { "events": 20, "nodes": 12, "messages": 12, "compactions": 0, "toolCalls": 2, "toolErrors": 0 },
+  "usage": { "input": 6800, "output": 141, "estimated": false },
+  "todos": [{ "id": "1", "content": "...", "status": "completed" }]
+}
+```
+
+`status.state`：`idle` / `running` / `ended`。
+`endedWith`：`completed` / `max-steps` / `error` / `aborted` / `interrupted`。
+
+## SSE
+
+```text
+GET /api/sessions/:id/stream
+Content-Type: text/event-stream
+```
+
+| event | data | 说明 |
+|---|---|---|
+| `status` | `{state, turn?, step?, endedWith?, usage?, answer?}` | 运行状态变化 |
+| `session-event` | `{seq, type, at}` | 有新持久事件；客户端应重新拉投影 |
+| `delta` | `{delta}` | 瞬态 token 增量（不落日志） |
+| `tool` | `{phase, callId, name, isError?, durationMs?}` | 工具开始/结束（用于即时反馈） |
+| `compaction` | `{shadowed, before, after}` | 发生压缩 |
+| `approval` | `{id, sessionId, tool, reason, argsPreview, ...}` | 需要审批 |
+| `approval-settled` | `{approvalId, approved, by}` | 审批已结算 |
+| `error` | `{message}` | 运行错误 |
+| `: ping` | — | 20s 保活注释 |
+
+设计原则：**推事件、拉投影**。客户端收到任何 `session-event` 后重新请求
+`GET /api/sessions/:id`，避免在客户端复制折叠逻辑。
+
+## 审批流程
+
+```text
+工具需要 ask
+  → 服务端广播 approval 事件
+  → 浏览器弹窗
+  → POST /api/approvals/:id {approved}
+  → 工具继续/拒绝
+  → 写 approval/requested 与 approval/decided 事件
+  → 广播 approval-settled
+```
+
+- 没有页面在线 → 等待超时（默认 5 分钟）→ 拒绝；
+- 批准只对这一次调用有效；
+- 每个会话同时只跑一轮（重复提交返回 409）；
+- 全局同时最多 4 个会话轮次（超出返回 429）。
+
+## 安全头
+
+静态页面返回：
+
+```text
+Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline';
+  script-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Cache-Control: no-store（API）
+```
+
+## 限制
+
+- 单进程、单用户；没有多租户鉴权；
+- 没有 WebSocket（SSE 足够且更简单）；
+- 没有 CORS 配置（同源使用；需要跨域时用反向代理）；
+- 空闲 15 分钟释放会话锁；释放后 SSE 仍可重连并重新打开；
+- `GET /events` 返回最近 500 条（最多 5000），完整历史在 `.porterai/sessions/`。
+
+## 嵌入到自己的系统
+
+```js
+// 任何语言都可以：这就是 HTTP + SSE
+const res = await fetch('http://127.0.0.1:5678/api/sessions', { method: 'POST' })
+const { id } = await res.json()
+await fetch(`http://127.0.0.1:5678/api/sessions/${id}/messages`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ text: '检查依赖并给出升级建议' }),
+})
+// 然后轮询 GET /api/sessions/:id 或订阅 SSE
+```

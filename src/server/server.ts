@@ -1,0 +1,483 @@
+/**
+ * PorterAI Harness · HTTP + SSE 服务
+ *
+ * 分层：**推事件、拉投影**。
+ *   - SSE 只推"有新事件 / 有 token 增量 / 有审批请求"，消息很轻；
+ *   - 客户端收到后再拉 `/api/sessions/:id` 的投影，渲染的唯一数据源。
+ *
+ * 这样投影逻辑只有一份（服务端），客户端不需要理解事件；换终端/桌面端，投影照样复用。
+ *
+ * 安全：
+ *   - 默认只监听 127.0.0.1；
+ *   - 绑定非回环地址必须配置 token（config.server.token / --token）；
+ *   - API 需要 `Authorization: Bearer` 或 `?token=`（EventSource 不能设 header）；
+ *   - CSP 禁止内联脚本，静态资源白名单，防止路径穿越。
+ */
+
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { readFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { AddressInfo } from 'node:net'
+import type { PorterAI } from '../app.js'
+import type { SessionRuntime } from '../runtime.js'
+import { project } from '../core/projection.js'
+import { describeError, HarnessError } from '../core/errors.js'
+import { redact } from '../security/redact.js'
+import { VERSION } from '../core/version.js'
+
+export interface ServerOptions {
+  host?: string
+  port?: number
+  token?: string
+  /** 静态资源目录（默认包根 web/） */
+  webDir?: string
+  /** 空闲会话多久释放锁（毫秒，默认 15 分钟；0 = 不释放） */
+  idleReleaseMs?: number
+}
+
+export interface ServerHandle {
+  url: string
+  host: string
+  port: number
+  close(): Promise<void>
+}
+
+interface Client {
+  res: ServerResponse
+  sessionId: string
+}
+
+interface ManagedSession {
+  runtime: SessionRuntime
+  lastUsed: number
+  timer?: NodeJS.Timeout
+}
+
+const MAX_BODY = 2 * 1024 * 1024
+const MAX_CONCURRENT_RUNS = 4
+
+export async function startServer(app: PorterAI, options: ServerOptions = {}): Promise<ServerHandle> {
+  const host = options.host ?? app.config.server.host
+  const port = options.port ?? app.config.server.port
+  const token = options.token ?? app.config.server.token
+  const webDir = options.webDir ?? fileURLToPath(new URL('../../web/', import.meta.url))
+  const idleReleaseMs = options.idleReleaseMs ?? 15 * 60_000
+  const startedAt = Date.now()
+  const clients = new Set<Client>()
+  const sessions = new Map<string, ManagedSession>()
+  let activeRuns = 0
+
+  app.approvalBroker.setChannel((request) => {
+    broadcast(request.sessionId, 'approval', request)
+  })
+  app.approvalBroker.onSettled = (request, decision) => {
+    broadcast(request.sessionId, 'approval-settled', { approvalId: request.id, approved: decision.approved, by: decision.by })
+  }
+
+  function broadcast(sessionId: string, event: string, data: unknown): void {
+    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+    for (const client of [...clients]) {
+      if (client.sessionId !== sessionId) continue
+      try {
+        client.res.write(payload)
+      } catch {
+        clients.delete(client)
+      }
+    }
+  }
+
+  function broadcastAll(event: string, data: unknown): void {
+    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+    for (const client of [...clients]) {
+      try {
+        client.res.write(payload)
+      } catch {
+        clients.delete(client)
+      }
+    }
+  }
+
+  async function getRuntime(id: string): Promise<SessionRuntime> {
+    const existing = sessions.get(id)
+    if (existing !== undefined) {
+      existing.lastUsed = Date.now()
+      return existing.runtime
+    }
+    if (!app.store.exists(id)) throw new HttpError(404, `会话不存在：${id}`)
+    const runtime = await app.openSession(id)
+    attach(runtime)
+    return runtime
+  }
+
+  function attach(runtime: SessionRuntime): void {
+    const managed: ManagedSession = { runtime, lastUsed: Date.now() }
+    sessions.set(runtime.id, managed)
+    runtime.session.onEvent((event) => {
+      broadcast(runtime.id, 'session-event', { seq: event.seq, type: event.type, at: event.time })
+    })
+    scheduleIdleClose(managed)
+  }
+
+  function scheduleIdleClose(managed: ManagedSession): void {
+    if (idleReleaseMs <= 0) return
+    if (managed.timer !== undefined) clearTimeout(managed.timer)
+    managed.timer = setTimeout(() => {
+      if (managed.runtime.isRunning) {
+        scheduleIdleClose(managed)
+        return
+      }
+      void managed.runtime.close().then(() => {
+        sessions.delete(managed.runtime.id)
+        broadcast(managed.runtime.id, 'status', { state: 'idle', released: true })
+      })
+    }, idleReleaseMs)
+    managed.timer.unref?.()
+  }
+
+  function view(runtime: SessionRuntime) {
+    return project(runtime.session, {
+      createdAt: runtime.file.header.createdAt,
+      cwd: runtime.file.header.cwd,
+      model: app.config.model,
+    })
+  }
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
+    try {
+      if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+        serveStatic(url.pathname, res, webDir)
+        return
+      }
+      if (url.pathname.startsWith('/api/') && !isAuthorized(req, url, token)) {
+        sendJson(res, 401, { error: 'unauthorized', hint: '需要 Authorization: Bearer <token> 或 ?token=' })
+        return
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/health') {
+        sendJson(res, 200, {
+          ok: true,
+          version: VERSION,
+          uptimeMs: Date.now() - startedAt,
+          sessions: sessions.size,
+          activeRuns,
+          pendingApprovals: app.approvalBroker.pendingCount,
+          host,
+          port,
+        })
+        return
+      }
+      if (req.method === 'GET' && url.pathname === '/api/config') {
+        sendJson(res, 200, {
+          version: VERSION,
+          workspace: app.config.workspace,
+          sandbox: app.config.sandbox,
+          approval: app.config.approval,
+          provider: app.config.provider,
+          model: app.config.model,
+          baseUrl: app.adapterInfo.baseUrl,
+          streaming: app.config.streaming,
+          maxSteps: app.config.maxSteps,
+          compaction: app.config.compaction,
+          multiAgent: app.config.multiAgent,
+          plugins: app.plugins.map((plugin) => plugin.name),
+          skills: app.skills.map((skill) => skill.name),
+          mcp: app.mcp.map((connection) => ({ name: connection.serverName, tools: connection.tools.length })),
+        })
+        return
+      }
+      if (req.method === 'GET' && url.pathname === '/api/capabilities') {
+        sendJson(res, 200, app.capabilities())
+        return
+      }
+      if (req.method === 'GET' && url.pathname === '/api/approvals') {
+        sendJson(res, 200, { approvals: app.approvalBroker.list() })
+        return
+      }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/approvals/')) {
+        const id = url.pathname.slice('/api/approvals/'.length)
+        const body = await readJson<{ approved?: boolean }>(req)
+        if (typeof body.approved !== 'boolean') throw new HttpError(400, 'approved 必须是布尔值')
+        const ok = app.approvalBroker.resolve(id, body.approved, 'web')
+        sendJson(res, ok ? 200 : 404, { ok, approvalId: id })
+        return
+      }
+      if (req.method === 'GET' && url.pathname === '/api/sessions') {
+        const includeSubagents = url.searchParams.get('all') === '1'
+        sendJson(res, 200, { sessions: app.listSessions({ includeSubagents }) })
+        return
+      }
+      if (req.method === 'POST' && url.pathname === '/api/sessions') {
+        const runtime = await app.createSession({})
+        attach(runtime)
+        sendJson(res, 201, { id: runtime.id, session: view(runtime).session })
+        return
+      }
+
+      const match = /^\/api\/sessions\/([^/]+)(\/.*)?$/.exec(url.pathname)
+      if (match === null) {
+        sendJson(res, 404, { error: 'not found' })
+        return
+      }
+      const id = decodeURIComponent(match[1] ?? '')
+      const suffix = match[2] ?? ''
+
+      if (req.method === 'GET' && suffix === '') {
+        const runtime = await getRuntime(id)
+        sendJson(res, 200, view(runtime))
+        return
+      }
+      if (req.method === 'GET' && suffix === '/events') {
+        const runtime = await getRuntime(id)
+        const limit = Math.min(5_000, Math.max(1, Number(url.searchParams.get('limit') ?? '500')))
+        const events = runtime.session.events.slice(-limit).map((event) => ({
+          seq: event.seq,
+          type: event.type,
+          time: event.time,
+          data: redact(event.data),
+          ...(event.surfaceOp === undefined ? {} : { surfaceOp: event.surfaceOp }),
+        }))
+        sendJson(res, 200, { sessionId: id, events })
+        return
+      }
+      if (req.method === 'GET' && suffix === '/stream') {
+        const runtime = await getRuntime(id)
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-transform',
+          connection: 'keep-alive',
+          'x-accel-buffering': 'no',
+        })
+        res.write(': connected\n\n')
+        res.write(`event: status\ndata: ${JSON.stringify({ state: runtime.isRunning ? 'running' : 'idle' })}\n\n`)
+        const client: Client = { res, sessionId: id }
+        clients.add(client)
+        const keepAlive = setInterval(() => res.write(': ping\n\n'), 20_000)
+        keepAlive.unref?.()
+        req.on('close', () => {
+          clearInterval(keepAlive)
+          clients.delete(client)
+        })
+        return
+      }
+      if (req.method === 'POST' && suffix === '/messages') {
+        const runtime = await getRuntime(id)
+        const body = await readJson<{ text?: string }>(req)
+        const text = typeof body.text === 'string' ? body.text.trim() : ''
+        if (text === '') throw new HttpError(400, 'text 不能为空')
+        if (runtime.isRunning) throw new HttpError(409, '该会话正在运行，请先等待或取消。')
+        if (activeRuns >= MAX_CONCURRENT_RUNS) throw new HttpError(429, '并发会话已达上限，请稍后重试。')
+        const managed = sessions.get(id)
+        if (managed !== undefined) {
+          managed.lastUsed = Date.now()
+          scheduleIdleClose(managed)
+        }
+        activeRuns += 1
+        res.writeHead(202, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ accepted: true, sessionId: id }))
+
+        void runtime
+          .run(text, {
+            hooks: {
+              onAssistantDelta: (delta) => broadcast(id, 'delta', { delta }),
+              onStep: (turn, step) => broadcast(id, 'status', { state: 'running', turn, step }),
+              onToolCall: (call) => broadcast(id, 'tool', { phase: 'call', callId: call.id, name: call.name }),
+              onToolResult: (call, outcome) =>
+                broadcast(id, 'tool', {
+                  phase: 'result',
+                  callId: call.id,
+                  name: call.name,
+                  isError: outcome.isError,
+                  durationMs: outcome.durationMs,
+                }),
+              onCompaction: (record) =>
+                broadcast(id, 'compaction', { shadowed: record.shadowedSeqs.length, before: record.beforeTokens, after: record.afterTokens }),
+            },
+          })
+          .then((result) => {
+            broadcast(id, 'status', {
+              state: 'ended',
+              endedWith: result.ended.kind,
+              usage: result.usage,
+              answer: result.answer,
+            })
+            broadcast(id, 'session-event', { seq: -1, type: 'view/invalidated', at: Date.now() })
+          })
+          .catch((error: unknown) => {
+            app.logger.error('turn failed', { sessionId: id, error: describeError(error) })
+            broadcast(id, 'error', { message: describeError(error) })
+            broadcast(id, 'status', { state: 'ended', endedWith: 'error' })
+          })
+          .finally(() => {
+            activeRuns -= 1
+          })
+        return
+      }
+      if (req.method === 'POST' && suffix === '/cancel') {
+        const runtime = await getRuntime(id)
+        const cancelled = runtime.cancel()
+        sendJson(res, 200, { cancelled })
+        return
+      }
+      if (req.method === 'POST' && suffix === '/close') {
+        const managed = sessions.get(id)
+        if (managed !== undefined) {
+          if (managed.timer !== undefined) clearTimeout(managed.timer)
+          sessions.delete(id)
+          await managed.runtime.close()
+        }
+        sendJson(res, 200, { closed: true })
+        return
+      }
+
+      sendJson(res, 404, { error: 'not found' })
+    } catch (error) {
+      const status = httpStatusFor(error)
+      if (status >= 500) app.logger.error('http error', { path: url.pathname, error: describeError(error) })
+      sendJson(res, status, { error: error instanceof Error ? error.message : String(error) })
+    }
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(port, host, () => {
+      server.removeListener('error', reject)
+      resolve()
+    })
+  })
+  const address = server.address() as AddressInfo | null
+  const actualPort = address?.port ?? port
+  const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host
+  const url = `http://${displayHost}:${actualPort}${token === undefined ? '' : `/?token=${encodeURIComponent(token)}`}`
+  app.logger.info('server listening', { url: `http://${host}:${actualPort}`, auth: token !== undefined })
+
+  return {
+    url,
+    host,
+    port: actualPort,
+    close: async () => {
+      for (const client of clients) client.res.end()
+      clients.clear()
+      for (const managed of sessions.values()) {
+        if (managed.timer !== undefined) clearTimeout(managed.timer)
+        await managed.runtime.close()
+      }
+      sessions.clear()
+      app.approvalBroker.close()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+class HttpError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+function httpStatusFor(error: unknown): number {
+  if (error instanceof HttpError) return error.status
+  if (error instanceof HarnessError) {
+    switch (error.code) {
+      case 'SESSION_NOT_FOUND':
+        return 404
+      case 'SESSION_LOCKED':
+      case 'SESSION_BUSY':
+        return 409
+      case 'CONFIG_INVALID':
+        return 400
+      default:
+        return 500
+    }
+  }
+  return 500
+}
+
+function isAuthorized(req: IncomingMessage, url: URL, token: string | undefined): boolean {
+  if (token === undefined || token === '') return true
+  const header = req.headers.authorization ?? ''
+  if (header === `Bearer ${token}`) return true
+  return url.searchParams.get('token') === token
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  })
+  res.end(JSON.stringify(body))
+}
+
+function readJson<T>(req: IncomingMessage): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.byteLength
+      if (size > MAX_BODY) {
+        reject(new HttpError(413, '请求体过大'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8')
+      if (raw.trim() === '') {
+        resolve({} as T)
+        return
+      }
+      try {
+        resolve(JSON.parse(raw) as T)
+      } catch {
+        reject(new HttpError(400, '请求体不是合法 JSON'))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+const STATIC_FILES: Record<string, string> = {
+  '/': 'index.html',
+  '/index.html': 'index.html',
+  '/assets/app.js': 'app.js',
+  '/assets/theme.js': 'theme.js',
+  '/assets/styles.css': 'styles.css',
+  '/assets/markdown.js': 'markdown.js',
+  '/favicon.svg': 'favicon.svg',
+  '/logo.svg': 'logo.svg',
+}
+
+function serveStatic(pathname: string, res: ServerResponse, webDir: string): void {
+  const file = STATIC_FILES[pathname]
+  if (file === undefined) {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('not found')
+    return
+  }
+  const full = join(webDir, file)
+  if (!existsSync(full)) {
+    res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' }).end(`缺少前端文件：${full}`)
+    return
+  }
+  const type =
+    file.endsWith('.js')
+      ? 'text/javascript; charset=utf-8'
+      : file.endsWith('.css')
+        ? 'text/css; charset=utf-8'
+        : file.endsWith('.svg')
+          ? 'image/svg+xml'
+          : 'text/html; charset=utf-8'
+  res.writeHead(200, {
+    'content-type': type,
+    'cache-control': 'no-cache',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy':
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    'referrer-policy': 'no-referrer',
+  })
+  res.end(readFileSync(full))
+}

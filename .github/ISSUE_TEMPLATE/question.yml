@@ -1,0 +1,24 @@
+name: Question / usage help
+description: How do I do X with PorterAI Harness?
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check `docs/getting-started.md`, `docs/cli.md` and `porterai doctor` first.
+        Offline reproduction: `porterai demo` needs no API key.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+      description: Commands, config, and the result.
+  - type: input
+    id: version
+    attributes:
+      label: Version / OS

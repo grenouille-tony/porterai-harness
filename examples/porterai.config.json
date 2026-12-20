@@ -1,0 +1,31 @@
+{
+  "$comment": "把本文件复制到项目根目录并改名为 porterai.config.json。路径相对配置文件所在目录。",
+  "provider": "deepseek",
+  "model": "deepseek-chat",
+  "sandbox": "workspace-write",
+  "approval": "auto",
+  "maxSteps": 40,
+  "compaction": {
+    "enabled": true,
+    "maxContextTokens": 60000,
+    "keepTail": 8
+  },
+  "multiAgent": {
+    "enabled": true,
+    "maxConcurrent": 4,
+    "maxDepth": 2
+  },
+  "memory": {
+    "enabled": true
+  },
+  "plugins": ["./examples/plugins/word-count.mjs", "./examples/plugins/secret-guard.mjs"],
+  "skillsDirs": ["skills", "examples/skills"],
+  "mcpServers": [
+    {
+      "name": "echo",
+      "command": "node",
+      "args": ["examples/mcp/echo-server.mjs"]
+    }
+  ],
+  "instructions": ["PORTERAI.md", "AGENTS.md"]
+}

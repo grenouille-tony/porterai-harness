@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test (build + node:test)
+        run: npm test
+
+      - name: Docs links
+        run: node scripts/check-docs.mjs
+
+      - name: Package dry-run
+        run: npm pack --dry-run
+
+  smoke-windows:
+    name: Windows smoke (installer + CLI)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install & build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Smoke test (CLI + demos)
+        run: node scripts/smoke.mjs
+
+      - name: Installer (local prefix, no PATH changes)
+        shell: pwsh
+        run: |
+          ./scripts/install.ps1 -Prefix "${{ runner.temp }}\PorterAI" -NoPath
+          & "${{ runner.temp }}\PorterAI\porterai.cmd" --version

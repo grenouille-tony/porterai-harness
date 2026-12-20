@@ -68,3 +68,21 @@ test('sandbox：符号链接逃逸被拒绝（Windows 需管理员权限，失�
     rmSync(outside, { recursive: true, force: true })
   }
 })
+
+test('sandbox：cwd 是链接或短路径时，内部写入仍被允许', () => {
+  const real = mkdtempSync(join(tmpdir(), 'porterai-sandbox-root-'))
+  const holder = mkdtempSync(join(tmpdir(), 'porterai-sandbox-link-'))
+  const link = join(holder, 'workspace')
+  try {
+    try {
+      symlinkSync(real, link, 'junction')
+    } catch {
+      return // 无权限创建链接：跳过该断言
+    }
+    assert.equal(checkPath('workspace-write', link, 'a.txt', true).ok, true)
+    assert.equal(checkPath('workspace-write', link, 'sub/dir/a.txt', true).ok, true)
+  } finally {
+    rmSync(holder, { recursive: true, force: true })
+    rmSync(real, { recursive: true, force: true })
+  }
+})

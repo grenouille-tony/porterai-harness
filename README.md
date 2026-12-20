@@ -31,7 +31,7 @@
 **PorterAI Harness** 是一个跑在你自己机器上的 AI agent 运行时。它把"模型说的话"变成可审计的动作：读写文件、执行命令、调用外部工具（MCP）、派发子代理、跨轮推进目标。
 
 它面向本地开发与自动化场景，把 agent 真正需要的基础设施一次做齐：事件日志、工具边界、上下文压缩、
-扩展机制、CLI/Web、长时运行。工程层包括类型检查、74 个自动化测试、CI、Windows 安装器、审批 UI、
+扩展机制、CLI/Web、长时运行。工程层包括类型检查、75 个自动化测试、CI、Windows 安装器、审批 UI、
 结构化日志、会话锁、崩溃修复与限流。
 
 > 一句话：**不是一个只跑 demo 的 agent，而是一个能长期运行、能复盘每一步、边界清晰的工作台。**
@@ -356,7 +356,7 @@ porterai auth <set|status|clear>
 | 扩展 | 代码级 hook | 插件 / 技能 / MCP 三条路径 |
 | 多智能体 | 简单并行 | 独立会话、并发上限、深度上限、完成通知 |
 | 长时运行 | 自己接 cron | 目标 + 定时 + 记忆 + daemon |
-| 工程化 | 视项目而定 | 类型检查、74 测试、CI、安装器、doctor |
+| 工程化 | 视项目而定 | 类型检查、75 测试、CI、安装器、doctor |
 
 PorterAI 选择的是"单进程、零运行时依赖、可读、可诊断"的取舍；每个选择的理由见
 [docs/design-decisions.md](docs/design-decisions.md)。
@@ -381,7 +381,7 @@ porterai-harness/
 │  ├─ runtime.ts      会话运行时（连接 app 与 session）
 │  └─ index.ts        库入口
 ├─ web/               无构建步骤的 Web UI（原生 ESM）
-├─ test/              74 个确定性用例（+1 个 MCP stdio 集成用例）
+├─ test/              75 个确定性用例（+1 个 MCP stdio 集成用例）
 ├─ examples/          插件、技能、MCP server 示例
 ├─ scripts/           安装器、构建、冒烟、发布
 └─ docs/              架构、CLI、配置、安全、扩展、ADR
@@ -394,7 +394,7 @@ porterai-harness/
 ```powershell
 npm ci
 npm run typecheck        # tsc --noEmit
-npm test                 # build + node:test（74 个确定性用例，约 2 秒）
+npm test                 # build + node:test（75 个确定性用例，约 2 秒）
 node scripts/smoke.mjs   # 真实 CLI：version / doctor / demo
 npm run build            # dist + 类型声明
 ```

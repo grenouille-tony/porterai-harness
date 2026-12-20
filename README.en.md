@@ -21,7 +21,7 @@ call MCP tools, spawn subagents, and keep working across turns.
 
 It is a local-first runtime that ships the infrastructure an agent actually needs: an event log,
 tool boundaries, context compression, extension seams, CLI/Web surfaces and long-running modes.
-The engineering layer includes strict TypeScript, 74 automated tests, CI, a Windows installer,
+The engineering layer includes strict TypeScript, 75 automated tests, CI, a Windows installer,
 an approval UI, structured logs, session locks, crash recovery, and hard safety boundaries.
 
 ## Why another agent?
@@ -201,7 +201,7 @@ Details: [docs/security.md](docs/security.md).
 
 ```bash
 npm run typecheck
-npm test          # 74 tests, ~2s
+npm test          # 75 tests, ~2s
 node scripts/smoke.mjs
 ```
 

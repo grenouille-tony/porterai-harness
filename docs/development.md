@@ -20,7 +20,7 @@ npm test
 |---|---|
 | `npm run build` | `tsc` 编译到 `dist/`（含 `.d.ts` 与 sourcemap） |
 | `npm run typecheck` | 仅类型检查（`tsc --noEmit`） |
-| `npm test` | build + `node:test`（74 个确定性用例 + 1 个 MCP stdio 集成用例） |
+| `npm test` | build + `node:test`（75 个确定性用例 + 1 个 MCP stdio 集成用例） |
 | `npm run test:only` | 不重新 build，直接跑测试 |
 | `node scripts/smoke.mjs` | 走真实 CLI：version / doctor / demo |
 | `node dist/cli/main.js demo` | 手动跑离线演示 |
@@ -153,7 +153,7 @@ git init
 git add .
 git commit -m "feat: initial PorterAI Harness"
 git branch -M main
-git remote add origin https://github.com/<you>/porterai-harness.git
+git remote add origin https://github.com/grenouille-tony/porterai-harness.git
 git push -u origin main
 ```
 
@@ -162,13 +162,12 @@ CI 会在 push 后自动跑 Windows/Ubuntu 测试。
 
 ## 发布前检查清单（上传 GitHub / npm 前）
 
-- [ ] 把 `package.json` 里的 `repository`、`bugs`、`homepage` 改成你的 GitHub 地址；
-- [ ] 把 README / README.en / `.github` 里的 `grenouille-tony` 占位符替换掉；
-- [ ] 更新 CI 徽章 URL；
+- [ ] 确认 `package.json`、README、`.github` 里的仓库地址与 GitHub 仓库一致；
 - [ ] 确认 `LICENSE` 的版权署名（默认是 "PorterAI Harness contributors"，可改成你的名字）；
 - [ ] `npm run typecheck && npm test && node scripts/smoke.mjs`；
 - [ ] 在 Windows 上跑一次 `scripts/install.ps1 -Prefix <临时目录> -NoPath`；
 - [ ] `npm pack --dry-run` 检查包内容（不应包含 `.porterai/`、`.env`、测试临时目录）；
+- [ ] 确认没有提交 `.env`、API key、私有笔记或内部文档；
 - [ ] 打 tag `v0.1.0`，让 Release workflow 生成产物。
 
 ## 代码风格

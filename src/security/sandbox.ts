@@ -12,7 +12,7 @@
  *   3. 拒绝时给出**可执行的下一步**，而不是一句 "denied"。
  */
 
-import { isAbsolute, relative, resolve } from 'node:path'
+import { basename, isAbsolute, relative, resolve } from 'node:path'
 import { existsSync, realpathSync } from 'node:fs'
 
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
@@ -33,18 +33,21 @@ const WRITE_PROTECTED = ['.git', '.porterai'] as const
 
 /** 找到最近的已存在祖先并解析成真实路径，用来识别符号链接/junction 逃逸。 */
 function realpathOfNearest(path: string): string | undefined {
-  let current = path
+  let current = resolve(path)
+  const suffix: string[] = []
   for (let depth = 0; depth < 64; depth += 1) {
     if (existsSync(current)) {
       try {
         // Windows 上 junction 只有 realpathSync.native 会解析；普通 realpathSync 会原样返回。
-        return realpathSync.native(current)
+        const real = realpathSync.native(current)
+        return suffix.length === 0 ? real : resolve(real, ...suffix.reverse())
       } catch {
         return undefined
       }
     }
     const parent = resolve(current, '..')
     if (parent === current) return undefined
+    suffix.push(basename(current))
     current = parent
   }
   return undefined
@@ -75,10 +78,13 @@ export function checkPath(mode: SandboxMode, cwd: string, path: string, write: b
   if (mode === 'danger-full-access') return { ok: true, abs }
 
   const root = realRoot(cwd)
-  const resolvedTarget = write ? abs : existsSync(abs) ? realpathSync.native(abs) : abs
-  const realTarget = write ? (realpathOfNearest(abs) ?? abs) : resolvedTarget
+  // 目标也可能从短路径（Windows 8.3）、junction 或符号链接进入；
+  // 先把"已存在部分"解析为真实路径，再追加尚未创建的后缀，才能和 root 同尺度比较。
+  const realTarget = existsSync(abs) && !write
+    ? realpathSync.native(abs)
+    : (realpathOfNearest(abs) ?? abs)
 
-  if (!isInside(root, abs) || !isInside(root, realTarget)) {
+  if (!isInside(root, realTarget)) {
     return {
       ok: false,
       abs,
@@ -100,7 +106,7 @@ export function checkPath(mode: SandboxMode, cwd: string, path: string, write: b
           '请改用只读操作；需要写入时由部署者把 sandbox 改成 workspace-write。',
       }
     }
-    const rel = relative(root, abs)
+    const rel = relative(root, realTarget)
     const top = rel.split(/[\\/]/)[0]
     if (top !== undefined && (WRITE_PROTECTED as readonly string[]).includes(top)) {
       return {

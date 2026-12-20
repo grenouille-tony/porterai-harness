@@ -3,6 +3,18 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- Web UI：深色 / 浅色 / 跟随系统主题切换；运行设置面板（工作区、沙箱、审批、模型只读展示，
+  并提供以不同权限重启的可复制命令）。
+
+### Fixed
+
+- Windows 短路径（8.3）/ junction 作为工作区时，`workspace-write` 误判为越界；
+  `checkPath` 现在统一按真实路径比较，并补充回归测试。
+
 ## [0.1.0] - 2026-12-12
 
 首个公开版本：可安装、可扩展、可审计的本地 AI agent harness。

@@ -28,6 +28,7 @@ porterai <command> [args] [flags]
 | `--json` | 抑制人类可读装饰（实验性，不是稳定 schema） |
 | `--session=<id>` | 配合 `run`：在已有会话里继续 |
 | `--port` / `--host` / `--token` | Web 服务参数 |
+| `--open` | `serve` 启动后尝试打开浏览器 |
 | `--rounds=N` | `goal run` 的轮数上限 |
 | `--tick=MS` | `daemon` 扫描间隔（默认 30000） |
 | `--goals` | `daemon` 同时推进 active 目标 |
@@ -69,6 +70,15 @@ porterai resume s-... "继续，先跑测试"
 
 打开已有会话（拿文件锁）、修复崩溃尾部、再跑一轮。若会话正被 Web 占用，会返回
 `SESSION_LOCKED`；先关闭占用方或等 Web 空闲释放。
+
+### `start`
+
+```powershell
+porterai start
+```
+
+一键启动 Web UI 并尝试打开浏览器。没有 `--cwd` 且没有设置 `PORTERAI_WORKSPACE` 时，
+会使用页面「运行设置」最后一次保存的工作区；不再需要手动改启动参数。
 
 ### `serve`
 

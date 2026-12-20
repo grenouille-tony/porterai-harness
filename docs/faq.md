@@ -43,7 +43,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Prefi
 ```powershell
 Get-ChildItem "$env:LOCALAPPDATA\PorterAI"
 ```
-
 3. 直接运行（自定义目录同理）：
 
 ```powershell
@@ -205,20 +204,32 @@ porterai memory reindex
 
 ### 界面里能改工作区或权限吗？
 
-不能直接改。工作区与沙箱在服务启动时确定：
+可以。点右上角 **⚙ 运行设置**，修改模型、端点、API key、工作区、沙箱和审批模式，然后点「保存并应用」。
+服务会用新配置重建运行环境并刷新页面；旧工作区的会话仍保留在原目录。
+
+工作区与权限也可以用启动参数指定：
 
 ```powershell
 porterai serve --cwd D:\my-project --read-only
 porterai serve --cwd D:\my-project --sandbox=workspace-write
 ```
 
-右上角「运行设置」会显示当前工作区、沙箱、审批和模型，并提供可复制的重启命令。
-修改后先停止当前 `serve`（Ctrl+C），再用新命令启动；已有会话历史保留。
-
 ### 能切深色/浅色吗？
 
-可以。右上角的主题按钮在 **跟随系统 → 浅色 → 深色** 之间循环；
-「运行设置」里也有主题下拉框。选择保存在浏览器 localStorage，不会影响其他人。
+可以。右上角的主题按钮只在 **深色 ↔ 浅色** 之间切换；「运行设置」里也有同一个下拉框。
+选择保存在浏览器 localStorage，不会影响其他人。
+
+### `.env` 放在仓库根目录为什么没生效？
+
+PorterAI 读取的是**工作区**的 `.env`，不是启动命令所在目录的：
+
+```text
+<workspace>/.env
+~/.porterai/.env
+```
+
+用 `--cwd D:\my-project` 时，工作区是 `D:\my-project`；请把 `.env` 放到该目录，或在页面「运行设置」里填 API key。
+环境变量（包括由 `.env` 加载的）优先于 `~/.porterai/credentials.json`。
 
 ### 端口被占用
 

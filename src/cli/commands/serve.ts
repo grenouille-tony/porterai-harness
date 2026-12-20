@@ -8,10 +8,29 @@
 import type { CliOptions } from '../args.js'
 import { createApp, printError } from '../context.js'
 import { startServer } from '../../server/server.js'
+import { readServerSettings } from '../../core/config.js'
+import { existsSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import { ui } from '../ui.js'
 import { join } from 'node:path'
 
+function openBrowser(url: string): void {
+  const command = process.platform === 'win32' ? 'cmd' : process.platform === 'darwin' ? 'open' : 'xdg-open'
+  const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url]
+  try {
+    const child = spawn(command, args, { detached: true, stdio: 'ignore' })
+    child.on('error', () => {})
+    child.unref()
+  } catch {
+    // 浏览器打不开不影响服务；终端里仍会打印地址。
+  }
+}
+
 export async function commandServe(options: CliOptions): Promise<number> {
+  if (options.workspace === undefined && process.env.PORTERAI_WORKSPACE === undefined) {
+    const saved = readServerSettings()
+    if (saved !== undefined && existsSync(saved.workspace)) options.workspace = saved.workspace
+  }
   const context = await createApp(options)
   let server: Awaited<ReturnType<typeof startServer>> | undefined
   try {
@@ -26,6 +45,10 @@ export async function commandServe(options: CliOptions): Promise<number> {
     console.log(ui.dim(`  sessions  ${join(context.config.stateDir, 'sessions')}`))
     if (context.config.provider === 'mock') console.log(ui.yellow('  离线模式：不会调用真实模型（--mock）'))
     console.log(ui.dim('\n  按 Ctrl+C 停止。浏览器打开上面的地址即可开始。'))
+    if (options.open) {
+      openBrowser(server.url)
+      console.log(ui.dim(`  已尝试打开浏览器：${server.url}`))
+    }
 
     await new Promise<void>((resolve) => {
       const shutdown = (): void => {

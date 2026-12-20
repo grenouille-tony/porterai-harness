@@ -278,6 +278,41 @@ export function saveCredential(provider: string, apiKey: string): string {
   return path
 }
 
+/** 最近一次由 Web 设置保存的工作区；`serve`/`start` 在没有显式 --cwd 时使用它。 */
+export interface ServerSettings {
+  workspace: string
+}
+
+export function serverSettingsPath(): string {
+  return join(porteraiHome(), 'server.json')
+}
+
+export function readServerSettings(): ServerSettings | undefined {
+  const path = serverSettingsPath()
+  if (!existsSync(path)) return undefined
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
+    const workspace = (parsed as Record<string, unknown>).workspace
+    if (typeof workspace !== 'string' || workspace.trim() === '') return undefined
+    return { workspace: resolve(workspace) }
+  } catch {
+    return undefined
+  }
+}
+
+export function saveServerSettings(settings: ServerSettings): string {
+  const path = serverSettingsPath()
+  mkdirSync(porteraiHome(), { recursive: true })
+  const workspace = resolve(settings.workspace)
+  writeFileSync(
+    path,
+    `${JSON.stringify({ version: 1, workspace, updatedAt: Date.now() }, null, 2)}\n`,
+    { encoding: 'utf8', mode: 0o600 },
+  )
+  return path
+}
+
 /** 按 provider 选择正确的环境变量，避免把 OpenAI key 误发给 DeepSeek（反之亦然）。 */
 const PROVIDER_KEY_ENV: Record<string, string> = {
   deepseek: 'DEEPSEEK_API_KEY',

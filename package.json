@@ -36,6 +36,7 @@
     "web",
     "docs",
     "examples",
+    "scripts/start.mjs",
     "scripts/install.ps1",
     "scripts/install.cmd",
     "scripts/uninstall.ps1",
@@ -48,6 +49,7 @@
     "LICENSE"
   ],
   "scripts": {
+    "start": "node scripts/start.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node scripts/test.mjs",

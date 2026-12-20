@@ -58,7 +58,7 @@
             <span class="chip subtle" id="model-chip"></span>
             <span class="chip subtle" id="sandbox-chip"></span>
             <span class="usage" id="usage"></span>
-            <button class="icon-button" id="theme-toggle" type="button" title="主题：跟随系统" aria-label="切换主题">◐</button>
+            <button class="icon-button" id="theme-toggle" type="button" title="主题：深色" aria-label="切换主题">☾</button>
             <button class="icon-button" id="settings-btn" type="button" title="运行设置" aria-label="运行设置">⚙</button>
             <button class="icon-button" id="caps-btn-2" type="button" title="能力与配置">ⓘ</button>
           </div>
@@ -142,15 +142,16 @@
 
     <dialog class="dialog wide" id="settings-dialog">
       <div class="dialog-body">
-        <div class="dialog-kicker">当前进程</div>
+        <div class="dialog-kicker">配置</div>
         <h2>运行设置</h2>
         <p class="dialog-reason">
-          工作区与权限由启动参数或配置文件决定；这里只读展示，修改后需要重启服务。
-          重启不会删除已有会话。
+          修改模型、端点、API key、工作区或权限后保存，服务会立即重建并刷新页面。
+          有任务正在运行或等待审批时不能保存。
         </p>
         <div id="settings-content" class="settings-content"></div>
         <div class="dialog-actions">
-          <button class="ghost" id="settings-close" type="button">关闭</button>
+          <button class="ghost" id="settings-close" type="button">取消</button>
+          <button class="primary" id="settings-save" type="button">保存并应用</button>
         </div>
       </div>
     </dialog>

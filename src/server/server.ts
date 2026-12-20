@@ -15,16 +15,25 @@
  */
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { readFileSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, existsSync, statSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AddressInfo } from 'node:net'
-import type { PorterAI } from '../app.js'
+import { PorterAI } from '../app.js'
 import type { SessionRuntime } from '../runtime.js'
 import { project } from '../core/projection.js'
 import { describeError, HarnessError } from '../core/errors.js'
 import { redact } from '../security/redact.js'
 import { VERSION } from '../core/version.js'
+import {
+  loadConfig,
+  maskSecret,
+  resolveApiKey,
+  saveCredential,
+  saveServerSettings,
+  type HarnessConfig,
+} from '../core/config.js'
+import { PROVIDERS } from '../llm/registry.js'
 
 export interface ServerOptions {
   host?: string
@@ -57,6 +66,16 @@ interface ManagedSession {
 const MAX_BODY = 2 * 1024 * 1024
 const MAX_CONCURRENT_RUNS = 4
 
+interface SettingsBody {
+  provider?: string
+  model?: string
+  baseUrl?: string
+  workspace?: string
+  sandbox?: string
+  approval?: string
+  apiKey?: string
+}
+
 export async function startServer(app: PorterAI, options: ServerOptions = {}): Promise<ServerHandle> {
   const host = options.host ?? app.config.server.host
   const port = options.port ?? app.config.server.port
@@ -67,13 +86,21 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
   const clients = new Set<Client>()
   const sessions = new Map<string, ManagedSession>()
   let activeRuns = 0
+  let switching = false
 
-  app.approvalBroker.setChannel((request) => {
-    broadcast(request.sessionId, 'approval', request)
-  })
-  app.approvalBroker.onSettled = (request, decision) => {
-    broadcast(request.sessionId, 'approval-settled', { approvalId: request.id, approved: decision.approved, by: decision.by })
+  function bindApproval(target: PorterAI): void {
+    target.approvalBroker.setChannel((request) => {
+      broadcast(request.sessionId, 'approval', request)
+    })
+    target.approvalBroker.onSettled = (request, decision) => {
+      broadcast(request.sessionId, 'approval-settled', {
+        approvalId: request.id,
+        approved: decision.approved,
+        by: decision.by,
+      })
+    }
   }
+  bindApproval(app)
 
   function broadcast(sessionId: string, event: string, data: unknown): void {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
@@ -143,6 +170,160 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
     })
   }
 
+  function writeProjectSettings(config: HarnessConfig): void {
+    const target = config.configPath ?? join(config.workspace, 'porterai.config.json')
+    let file: Record<string, unknown> = {}
+    if (existsSync(target)) {
+      try {
+        const parsed = JSON.parse(readFileSync(target, 'utf8')) as unknown
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          throw new Error('顶层必须是对象')
+        }
+        file = parsed as Record<string, unknown>
+      } catch (error) {
+        throw new HttpError(
+          400,
+          `无法更新配置文件 ${target}：${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+    }
+    Object.assign(file, {
+      provider: config.provider,
+      model: config.model,
+      baseUrl: config.baseUrl,
+      apiKeyEnv: config.apiKeyEnv,
+      sandbox: config.sandbox,
+      approval: config.approval,
+    })
+    writeFileSync(target, `${JSON.stringify(file, null, 2)}\n`, 'utf8')
+  }
+
+  async function applySettings(body: SettingsBody): Promise<Record<string, unknown>> {
+    if (switching) throw new HttpError(409, '设置正在切换，请稍后再试。')
+    if (activeRuns > 0 || app.approvalBroker.pendingCount > 0) {
+      throw new HttpError(409, '有会话正在运行或等待审批，请先停止或处理后再修改设置。')
+    }
+
+    const provider = String(body.provider ?? app.config.provider).trim().toLowerCase()
+    if (PROVIDERS[provider] === undefined) throw new HttpError(400, `未知 provider：${provider}`)
+    const model = String(body.model ?? app.config.model).trim()
+    if (model === '') throw new HttpError(400, '模型不能为空')
+    const workspaceInput = String(body.workspace ?? app.config.workspace).trim()
+    if (workspaceInput === '') throw new HttpError(400, '工作区不能为空')
+    const workspace = resolve(workspaceInput)
+    if (!existsSync(workspace) || !statSync(workspace).isDirectory()) {
+      throw new HttpError(400, `工作区不存在或不是目录：${workspace}`)
+    }
+    let baseUrl = String(
+      body.baseUrl ?? (app.config.provider === 'mock' ? '' : app.adapterInfo.baseUrl),
+    )
+      .trim()
+      .replace(/\/+$/, '')
+    if (provider === 'mock' || baseUrl === 'offline') baseUrl = ''
+    if (provider === 'custom' && baseUrl === '') {
+      throw new HttpError(400, '自定义 provider 必须填写端点（http:// 或 https://）')
+    }
+    if (baseUrl !== '') {
+      let parsed: URL
+      try {
+        parsed = new URL(baseUrl)
+      } catch {
+        throw new HttpError(400, `端点不是合法 URL：${baseUrl}`)
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new HttpError(400, `端点只支持 http:// 或 https://：${baseUrl}`)
+      }
+    }
+    const sandbox = String(body.sandbox ?? app.config.sandbox).trim()
+    if (sandbox !== 'read-only' && sandbox !== 'workspace-write' && sandbox !== 'danger-full-access') {
+      throw new HttpError(400, `未知沙箱模式：${sandbox}`)
+    }
+    const approval = String(body.approval ?? app.config.approval).trim()
+    if (approval !== 'auto' && approval !== 'strict' && approval !== 'off') {
+      throw new HttpError(400, `未知审批模式：${approval}`)
+    }
+    const apiKey =
+      typeof body.apiKey === 'string' && body.apiKey.trim() !== '' ? body.apiKey.trim() : undefined
+
+    switching = true
+    let nextApp: PorterAI | undefined
+    try {
+      if (apiKey !== undefined) saveCredential(provider, apiKey)
+      let loaded
+      try {
+        loaded = loadConfig({
+          cwd: workspace,
+          flags: {
+            workspace,
+            provider,
+            model,
+            baseUrl,
+            sandbox,
+            approval,
+            maxSteps: app.config.maxSteps,
+            toolTimeoutMs: app.config.toolTimeoutMs,
+            stream: app.config.streaming,
+          },
+        })
+      } catch (error) {
+        throw new HttpError(400, `配置无效：${error instanceof Error ? error.message : String(error)}`)
+      }
+      const nextConfig = loaded.config
+      const preset = PROVIDERS[provider]
+      if (preset?.apiKeyEnv !== undefined) nextConfig.apiKeyEnv = preset.apiKeyEnv
+      if (apiKey !== undefined) nextConfig.apiKey = apiKey
+      else if (provider !== app.config.provider) {
+        nextConfig.apiKey = resolveApiKey({
+          provider: nextConfig.provider,
+          apiKeyEnv: nextConfig.apiKeyEnv,
+          apiKey: '',
+        })
+      }
+
+      nextApp = await PorterAI.create(nextConfig)
+      writeProjectSettings(nextConfig)
+      saveServerSettings({ workspace })
+
+      for (const managed of [...sessions.values()]) {
+        if (managed.timer !== undefined) clearTimeout(managed.timer)
+        await managed.runtime.close()
+      }
+      sessions.clear()
+      for (const client of [...clients]) {
+        try {
+          client.res.end()
+        } catch {
+          // 客户端已断开
+        }
+      }
+      clients.clear()
+      await app.close()
+      app = nextApp
+      nextApp = undefined
+      bindApproval(app)
+
+      return {
+        ok: true,
+        applied: true,
+        workspace: app.config.workspace,
+        provider: app.config.provider,
+        model: app.config.model,
+        baseUrl: app.config.provider === 'mock' ? '' : app.adapterInfo.baseUrl,
+        sandbox: app.config.sandbox,
+        approval: app.config.approval,
+        apiKeyConfigured: app.config.apiKey !== '',
+        apiKeyMasked: maskSecret(app.config.apiKey),
+      }
+    } catch (error) {
+      if (nextApp !== undefined) await nextApp.close().catch(() => {})
+      if (error instanceof HttpError) throw error
+      if (error instanceof HarnessError) throw new HttpError(400, error.message)
+      throw error
+    } finally {
+      switching = false
+    }
+  }
+
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
     try {
@@ -176,15 +357,25 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
           approval: app.config.approval,
           provider: app.config.provider,
           model: app.config.model,
-          baseUrl: app.adapterInfo.baseUrl,
+          baseUrl: app.config.provider === 'mock' ? '' : app.adapterInfo.baseUrl,
           streaming: app.config.streaming,
           maxSteps: app.config.maxSteps,
           compaction: app.config.compaction,
           multiAgent: app.config.multiAgent,
+          apiKeySet: app.config.apiKey !== '',
+          apiKeyMasked: maskSecret(app.config.apiKey),
+          apiKeyEnv: app.config.apiKeyEnv,
+          configFile: app.config.configPath ?? join(app.config.workspace, 'porterai.config.json'),
           plugins: app.plugins.map((plugin) => plugin.name),
           skills: app.skills.map((skill) => skill.name),
           mcp: app.mcp.map((connection) => ({ name: connection.serverName, tools: connection.tools.length })),
         })
+        return
+      }
+      if (req.method === 'POST' && url.pathname === '/api/settings') {
+        const body = await readJson<SettingsBody>(req)
+        const result = await applySettings(body)
+        sendJson(res, 200, result)
         return
       }
       if (req.method === 'GET' && url.pathname === '/api/capabilities') {
@@ -209,6 +400,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
         return
       }
       if (req.method === 'POST' && url.pathname === '/api/sessions') {
+        if (switching) throw new HttpError(409, '设置正在切换，请稍后再试。')
         const runtime = await app.createSession({})
         attach(runtime)
         sendJson(res, 201, { id: runtime.id, session: view(runtime).session })
@@ -262,6 +454,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
         return
       }
       if (req.method === 'POST' && suffix === '/messages') {
+        if (switching) throw new HttpError(409, '设置正在切换，请稍后再试。')
         const runtime = await getRuntime(id)
         const body = await readJson<{ text?: string }>(req)
         const text = typeof body.text === 'string' ? body.text.trim() : ''
@@ -364,7 +557,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
         await managed.runtime.close()
       }
       sessions.clear()
-      app.approvalBroker.close()
+      await app.close()
       await new Promise<void>((resolve) => server.close(() => resolve()))
     },
   }

@@ -24,15 +24,14 @@ const state = {
   refreshTimer: null,
   pinned: true,
   config: null,
-  themeMode: 'auto',
+  themeMode: 'dark',
 }
 
 const THEME_KEY = 'porterai.theme'
-const THEME_ORDER = ['auto', 'light', 'dark']
+const THEME_ORDER = ['dark', 'light']
 const THEME_META = {
-  auto: { icon: '◐', label: '跟随系统' },
-  light: { icon: '☀', label: '浅色' },
   dark: { icon: '☾', label: '深色' },
+  light: { icon: '☀', label: '浅色' },
 }
 
 const el = (id) => document.getElementById(id)
@@ -120,6 +119,7 @@ function bindEvents() {
   el('theme-toggle').addEventListener('click', () => cycleTheme())
   el('settings-btn').addEventListener('click', () => void showSettings())
   el('settings-close').addEventListener('click', () => el('settings-dialog').close())
+  el('settings-save').addEventListener('click', () => void saveSettings())
   el('approval-allow').addEventListener('click', () => void resolveApproval(true))
   el('approval-deny').addEventListener('click', () => void resolveApproval(false))
   el('approval-dialog').addEventListener('cancel', (event) => {
@@ -200,8 +200,10 @@ async function createSession() {
     await loadSessions()
     await openSession(data.id)
     input.focus()
+    return data.id
   } catch (error) {
     toast(`新建会话失败：${error.message}`, 'error')
+    return null
   }
 }
 
@@ -596,7 +598,12 @@ function thinkingNode() {
 
 async function send() {
   const text = input.value.trim()
-  if (text === '' || state.running || state.sessionId === '') return
+  if (text === '' || state.running) return
+  // 空工作区第一次发消息时，先建会话再发，避免用户必须先点“新会话”。
+  if (state.sessionId === '') {
+    const id = await createSession()
+    if (id === null) return
+  }
   input.value = ''
   autoResize()
   state.pinned = true
@@ -682,22 +689,18 @@ function closeApproval() {
 /* ───────────────────────────── 主题与运行设置 ───────────────────────────── */
 
 function initTheme() {
-  let stored = 'auto'
+  let stored = 'dark'
   try {
     const value = localStorage.getItem(THEME_KEY)
-    if (value === 'auto' || value === 'light' || value === 'dark') stored = value
+    if (value === 'light' || value === 'dark') stored = value
   } catch {
     // localStorage 不可用时只影响记忆，不影响本次主题
   }
   applyTheme(stored, { persist: false })
-  const media = window.matchMedia('(prefers-color-scheme: dark)')
-  media.addEventListener('change', () => {
-    if (state.themeMode === 'auto') applyTheme('auto', { persist: false })
-  })
 }
 
 function applyTheme(mode, { persist = true } = {}) {
-  const next = mode === 'light' || mode === 'dark' || mode === 'auto' ? mode : 'auto'
+  const next = mode === 'light' ? 'light' : 'dark'
   state.themeMode = next
   if (persist) {
     try {
@@ -706,9 +709,7 @@ function applyTheme(mode, { persist = true } = {}) {
       // 忽略：主题仍会在本次页面生效
     }
   }
-  const dark =
-    next === 'dark' ||
-    (next === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  const dark = next === 'dark'
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   document.documentElement.dataset.themeMode = next
 
@@ -717,7 +718,7 @@ function applyTheme(mode, { persist = true } = {}) {
 
   const button = el('theme-toggle')
   if (button !== null) {
-    const info = THEME_META[next] ?? THEME_META.auto
+    const info = THEME_META[next]
     button.textContent = info.icon
     button.title = `主题：${info.label}（点击切换）`
     button.setAttribute('aria-label', `主题：${info.label}`)
@@ -732,9 +733,31 @@ function cycleTheme() {
   toast(`主题：${THEME_META[state.themeMode].label}`, 'info')
 }
 
+const PROVIDER_LABELS = {
+  deepseek: 'DeepSeek',
+  openai: 'OpenAI',
+  openrouter: 'OpenRouter',
+  ollama: 'Ollama（本地）',
+  lmstudio: 'LM Studio（本地）',
+  vllm: 'vLLM',
+  custom: '自定义 OpenAI 兼容端点',
+  mock: '离线 mock',
+}
+
+const PROVIDER_DEFAULTS = {
+  deepseek: 'https://api.deepseek.com',
+  openai: 'https://api.openai.com/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
+  ollama: 'http://127.0.0.1:11434/v1',
+  lmstudio: 'http://127.0.0.1:1234/v1',
+  vllm: 'http://127.0.0.1:8000/v1',
+}
+
 async function showSettings() {
   const dialog = el('settings-dialog')
   const content = el('settings-content')
+  const saveButton = el('settings-save')
+  saveButton.disabled = true
   content.replaceChildren()
   const loading = document.createElement('p')
   loading.className = 'muted'
@@ -743,21 +766,65 @@ async function showSettings() {
   dialog.showModal()
 
   try {
-    const config = state.config ?? (await api('/api/config'))
+    const config = await api('/api/config')
     state.config = config
     content.replaceChildren()
     content.appendChild(settingsThemeSection())
+
+    const providerSelect = settingsSelect(
+      'settings-provider',
+      Object.entries(PROVIDER_LABELS),
+      config.provider,
+      () => {
+        const provider = el('settings-provider').value
+        const baseUrl = PROVIDER_DEFAULTS[provider]
+        if (baseUrl !== undefined) el('settings-base-url').value = baseUrl
+        if (provider === 'mock') el('settings-base-url').value = ''
+      },
+    )
     content.appendChild(
-      capsSection('当前进程', [
-        ['工作区', config.workspace],
-        ['沙箱权限', sandboxLabel(config.sandbox)],
-        ['审批模式', approvalLabel(config.approval)],
-        ['模型', `${config.provider}:${config.model}`],
-        ['端点', config.baseUrl],
-        ['最大步数', String(config.maxSteps)],
+      settingsGroup('模型与端点', [
+        ['Provider', providerSelect],
+        ['模型', settingsInput('settings-model', config.model, '例如 deepseek-chat')],
+        ['端点', settingsInput('settings-base-url', config.baseUrl, 'https://api.deepseek.com')],
       ]),
     )
-    content.appendChild(settingsCommands(config.workspace))
+    content.appendChild(
+      settingsGroup('工作区与权限', [
+        ['工作区', settingsInput('settings-workspace', config.workspace, 'D:\\your-project')],
+        [
+          '沙箱权限',
+          settingsSelect(
+            'settings-sandbox',
+            [
+              ['read-only', '仅可查看（read-only）'],
+              ['workspace-write', '工作区修改（workspace-write）'],
+              ['danger-full-access', '完全权限（danger-full-access）'],
+            ],
+            config.sandbox,
+          ),
+        ],
+        [
+          '审批模式',
+          settingsSelect(
+            'settings-approval',
+            [
+              ['auto', '自动（按策略询问）'],
+              ['strict', '严格（变更前询问）'],
+              ['off', '关闭（需要审批的调用直接拒绝）'],
+            ],
+            config.approval,
+          ),
+        ],
+      ]),
+    )
+    content.appendChild(settingsApiKeySection(config))
+    content.appendChild(
+      settingsNote(
+        `配置文件：${config.configFile ?? '（未指定）'}。保存后设置立即生效，页面会自动刷新；旧工作区的会话仍保留在原位置。`,
+      ),
+    )
+    saveButton.disabled = false
   } catch (error) {
     content.replaceChildren()
     const message = document.createElement('p')
@@ -765,6 +832,86 @@ async function showSettings() {
     message.textContent = `加载失败：${error.message}`
     content.appendChild(message)
   }
+}
+
+function settingsGroup(title, rows) {
+  const section = document.createElement('section')
+  section.className = 'caps-section'
+  const heading = document.createElement('h3')
+  heading.textContent = title
+  section.appendChild(heading)
+  for (const [labelText, control] of rows) {
+    const field = document.createElement('div')
+    field.className = 'settings-field'
+    const label = document.createElement('label')
+    label.textContent = labelText
+    if (control.id) label.htmlFor = control.id
+    field.append(label, control)
+    section.appendChild(field)
+  }
+  return section
+}
+
+function settingsInput(id, value, placeholder = '') {
+  const input = document.createElement('input')
+  input.id = id
+  input.className = 'settings-input'
+  input.type = 'text'
+  input.autocomplete = 'off'
+  input.value = value ?? ''
+  input.placeholder = placeholder
+  return input
+}
+
+function settingsSelect(id, options, value, onChange) {
+  const select = document.createElement('select')
+  select.id = id
+  select.className = 'settings-select'
+  for (const [optionValue, label] of options) {
+    const option = document.createElement('option')
+    option.value = optionValue
+    option.textContent = label
+    select.appendChild(option)
+  }
+  select.value = value
+  if (onChange !== undefined) select.addEventListener('change', onChange)
+  return select
+}
+
+function settingsApiKeySection(config) {
+  const section = document.createElement('section')
+  section.className = 'caps-section'
+  const heading = document.createElement('h3')
+  heading.textContent = 'API key'
+  section.appendChild(heading)
+  const field = document.createElement('div')
+  field.className = 'settings-field'
+  const label = document.createElement('label')
+  label.htmlFor = 'settings-api-key'
+  label.textContent = 'API key'
+  const input = document.createElement('input')
+  input.id = 'settings-api-key'
+  input.className = 'settings-input'
+  input.type = 'password'
+  input.autocomplete = 'off'
+  input.placeholder = config.apiKeySet
+    ? `已配置（${config.apiKeyMasked}），留空保持不变`
+    : '输入 API key'
+  field.append(label, input)
+  section.appendChild(field)
+  section.appendChild(
+    settingsNote(
+      `保存后会写入用户级凭据文件；环境变量 ${config.apiKeyEnv} 仍然优先于已保存的凭据。`,
+    ),
+  )
+  return section
+}
+
+function settingsNote(text) {
+  const note = document.createElement('p')
+  note.className = 'settings-note'
+  note.textContent = text
+  return note
 }
 
 function settingsThemeSection() {
@@ -781,7 +928,6 @@ function settingsThemeSection() {
   select.id = 'settings-theme'
   select.className = 'settings-select'
   for (const [value, text] of [
-    ['auto', '跟随系统'],
     ['light', '浅色'],
     ['dark', '深色'],
   ]) {
@@ -797,90 +943,34 @@ function settingsThemeSection() {
   return section
 }
 
-function sandboxLabel(value) {
-  return (
-    {
-      'read-only': '仅可查看（read-only）',
-      'workspace-write': '工作区修改（workspace-write）',
-      'danger-full-access': '完全权限（danger-full-access）',
-    }[value] ?? value
-  )
-}
-
-function approvalLabel(value) {
-  return (
-    {
-      auto: '自动（按策略询问）',
-      strict: '严格（变更前询问）',
-      off: '关闭（需要审批的调用直接拒绝）',
-    }[value] ?? value
-  )
-}
-
-function settingsCommands(workspace) {
-  const section = document.createElement('section')
-  section.className = 'caps-section'
-  const heading = document.createElement('h3')
-  heading.textContent = '以不同权限重启'
-  section.appendChild(heading)
-
-  const note = document.createElement('p')
-  note.className = 'settings-note'
-  note.textContent =
-    '工作区与权限在服务启动时确定。复制命令，先停止当前 serve（Ctrl+C），再在终端执行；会话历史会保留。'
-  section.appendChild(note)
-
-  section.appendChild(
-    settingsCommand('仅可查看（read-only）', `porterai serve --cwd "${workspace}" --read-only`),
-  )
-  section.appendChild(
-    settingsCommand(
-      '工作区修改（workspace-write，默认）',
-      `porterai serve --cwd "${workspace}" --sandbox=workspace-write`,
-    ),
-  )
-  section.appendChild(
-    settingsCommand(
-      '完全权限（danger-full-access，谨慎）',
-      `porterai serve --cwd "${workspace}" --danger`,
-    ),
-  )
-
-  const source = document.createElement('p')
-  source.className = 'settings-note'
-  source.textContent =
-    '如果是从源码运行且没有全局 porterai 命令，把命令里的 porterai 换成 node dist\\cli\\main.js。'
-  section.appendChild(source)
-  return section
-}
-
-function settingsCommand(labelText, command) {
-  const wrapper = document.createElement('div')
-  wrapper.className = 'settings-command'
-  const head = document.createElement('div')
-  head.className = 'settings-command-head'
-  const label = document.createElement('span')
-  label.textContent = labelText
-  const copy = document.createElement('button')
-  copy.type = 'button'
-  copy.className = 'settings-copy'
-  copy.textContent = '复制'
-  copy.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(command)
-      copy.textContent = '已复制'
-      setTimeout(() => {
-        copy.textContent = '复制'
-      }, 1200)
-    } catch {
-      copy.textContent = '复制失败'
-    }
-  })
-  head.append(label, copy)
-  const pre = document.createElement('pre')
-  pre.textContent = command
-  wrapper.append(head, pre)
-  return wrapper
+async function saveSettings() {
+  const button = el('settings-save')
+  const provider = el('settings-provider').value
+  const model = el('settings-model').value.trim()
+  const baseUrl = el('settings-base-url').value.trim()
+  const workspace = el('settings-workspace').value.trim()
+  const sandbox = el('settings-sandbox').value
+  const approval = el('settings-approval').value
+  if (model === '') {
+    toast('模型不能为空', 'error')
+    return
+  }
+  if (workspace === '') {
+    toast('工作区不能为空', 'error')
+    return
+  }
+  const payload = { provider, model, baseUrl, workspace, sandbox, approval }
+  const apiKey = el('settings-api-key').value.trim()
+  if (apiKey !== '') payload.apiKey = apiKey
+  button.disabled = true
+  try {
+    await api('/api/settings', { method: 'POST', body: JSON.stringify(payload) })
+    toast('设置已保存，正在刷新…', 'info')
+    setTimeout(() => window.location.reload(), 400)
+  } catch (error) {
+    button.disabled = false
+    toast(`保存失败：${error.message}`, 'error')
+  }
 }
 
 /* ───────────────────────────── 能力面板 ───────────────────────────── */

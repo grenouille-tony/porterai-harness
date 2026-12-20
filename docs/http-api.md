@@ -28,8 +28,8 @@ porterai serve --host 0.0.0.0 --token "long-random-token"
 - 停止当前轮次
 - 审批弹窗（批准/拒绝，决定写入日志）
 - 能力面板（工具/技能/插件/MCP/参数）
-- 深色 / 浅色 / 跟随系统主题（右上角切换；选择保存在 localStorage）
-- 运行设置面板（工作区、沙箱、审批、模型只读展示 + 以不同权限重启的命令）
+- 深色 / 浅色主题（右上角切换；选择保存在 localStorage）
+- 运行设置面板（编辑 API key、工作区、provider/模型/端点、沙箱、审批；保存后重建并刷新）
 - 运行状态与 token 用量
 
 ## 鉴权
@@ -55,7 +55,8 @@ Authorization: Bearer <token>
 | GET | `/` | Web UI |
 | GET | `/assets/*` | 静态资源（白名单） |
 | GET | `/api/health` | 健康检查 |
-| GET | `/api/config` | 生效配置（脱敏） |
+| GET | `/api/config` | 生效配置（脱敏，包含 apiKeySet/apiKeyMasked） |
+| POST | `/api/settings` | 保存并应用模型/端点/API key/工作区/权限（运行中拒绝） |
 | GET | `/api/capabilities` | 工具/技能/插件/MCP |
 | GET | `/api/sessions?all=1` | 会话列表（`all=1` 含子代理） |
 | POST | `/api/sessions` | 新建会话 |
@@ -79,6 +80,24 @@ Invoke-RestMethod http://127.0.0.1:5678/api/health
 ```json
 { "ok": true, "version": "0.1.0", "uptimeMs": 5321, "sessions": 0, "activeRuns": 0, "pendingApprovals": 0, "host": "127.0.0.1", "port": 5678 }
 ```
+
+### 保存运行设置
+
+```powershell
+Invoke-RestMethod -Method Post http://127.0.0.1:5678/api/settings `
+  -ContentType application/json -Body '{
+    "provider":"deepseek",
+    "model":"deepseek-chat",
+    "baseUrl":"https://api.deepseek.com",
+    "workspace":"D:\\my-project",
+    "sandbox":"workspace-write",
+    "approval":"auto",
+    "apiKey":"sk-..."
+  }'
+```
+
+运行中的会话存在时返回 409；成功后服务会用新配置重建并关闭旧的 SSE 连接，前端应刷新页面。
+`apiKey` 可省略（保持现有凭据）；永远不会从 `/api/config` 返回完整值。
 
 ### 新建会话并运行
 

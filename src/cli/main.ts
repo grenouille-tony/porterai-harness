@@ -32,6 +32,7 @@ export const HELP = `${PRODUCT} v${VERSION} — 本地优先的生产级 AI agen
   porterai [run] [任务...]            新建会话跑一轮（默认命令）
   porterai chat                       交互式对话（/help 看命令）
   porterai resume <id> [任务...]      恢复会话；自动修复崩溃尾部
+  porterai start                      一键启动 Web UI 并打开浏览器
   porterai serve [--port 5678]        启动 Web UI（HTTP + SSE）
   porterai sessions                   列出会话
   porterai replay <id>                重放对话（不调用模型）
@@ -71,6 +72,7 @@ export const HELP = `${PRODUCT} v${VERSION} — 本地优先的生产级 AI agen
   --no-stream         关闭流式输出
   --json              机器可读输出（尽量）
   --verbose           打印工具流水线各阶段
+  --open              启动 Web UI 后自动打开浏览器
 
 环境变量:
   DEEPSEEK_API_KEY / PORTERAI_API_KEY   API key
@@ -119,6 +121,8 @@ async function main(): Promise<number> {
     }
     case 'serve':
       return await commandServe(options)
+    case 'start':
+      return await commandServe({ ...options, open: true })
     case 'sessions':
     case 'list':
       return await commandSessions(options)

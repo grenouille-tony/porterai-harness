@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../dist/core/config.js'
+import { parseArgs } from '../dist/cli/args.js'
 
 function tempDir() {
   return mkdtempSync(join(tmpdir(), 'porterai-config-'))
@@ -72,6 +73,13 @@ test('配置：CLI flag 优先级最高', () => {
     assert.equal(loaded.config.model, 'flag-model')
     assert.equal(loaded.config.maxSteps, 3)
     assert.equal(loaded.config.sandbox, 'read-only')
+
+    // 布尔 sandbox flag 不能被 applyValues 里默认的空 sandbox 覆盖
+    assert.equal(parseArgs(['run', '--read-only']).sandbox, 'read-only')
+    assert.equal(parseArgs(['serve', '--danger']).sandbox, 'danger-full-access')
+    assert.equal(parseArgs(['run', '--sandbox=workspace-write']).sandbox, 'workspace-write')
+    assert.equal(parseArgs(['start']).command, 'start')
+    assert.equal(parseArgs(['serve', '--open']).open, true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -32,6 +32,7 @@ export interface CliOptions {
   tickMs?: number
   goals: boolean
   yes: boolean
+  open: boolean
   help: boolean
   version: boolean
 }
@@ -40,6 +41,7 @@ export const COMMANDS = [
   'run',
   'chat',
   'serve',
+  'start',
   'sessions',
   'list',
   'resume',
@@ -69,6 +71,7 @@ const BOOLEAN_FLAGS = new Set([
   'no-stream',
   'read-only',
   'danger',
+  'open',
   'yes',
   'goals',
   'help',
@@ -104,6 +107,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     json: false,
     goals: false,
     yes: false,
+    open: false,
     help: false,
     version: false,
   }
@@ -177,6 +181,9 @@ function applyBoolean(options: CliOptions, name: string): void {
     case 'danger':
       options.sandbox = 'danger-full-access'
       return
+    case 'open':
+      options.open = true
+      return
     case 'yes':
       options.yes = true
       return
@@ -208,7 +215,8 @@ function applyValues(options: CliOptions, values: Map<string, string>): void {
   options.provider = text('provider')
   options.model = text('model')
   options.baseUrl = text('base-url')
-  options.sandbox = text('sandbox')
+  const sandbox = text('sandbox')
+  if (sandbox !== undefined) options.sandbox = sandbox
   options.approval = text('approval')
   options.maxSteps = number('max-steps')
   options.timeoutMs = number('timeout')

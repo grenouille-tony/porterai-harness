@@ -13,6 +13,21 @@
 `porterai config` 会打印实际生效值、合并顺序与告警。未知字段不会让程序崩溃，但拼错的
 **已知字段类型**会被修正并告警（例如 `sandbox: "oops"` 回退为 `read-only`）。
 
+## 环境文件（.env）
+
+PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录的：
+
+```text
+<workspace>/.env
+~/.porterai/.env
+```
+
+用 `--cwd D:\my-project` 时，工作区是 `D:\my-project`。API key 也可以在 Web UI 的
+「运行设置」里保存，写入 `~/.porterai/credentials.json`；环境变量（包括 `.env` 加载的）
+优先级更高。
+
+> 用 `npm start` / `porterai start` 启动时，没有 `--cwd` 会使用上次在 Web 设置里保存的工作区。
+
 ## 最小配置
 
 ```json

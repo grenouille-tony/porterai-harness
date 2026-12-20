@@ -46,11 +46,35 @@
 
 ---
 
-## 30 秒离线体验（不需要 API key）
+## 快速开始
+
+在仓库根目录执行：
 
 ```powershell
-npm install -g porterai-harness
-porterai demo
+npm start
+```
+
+第一次会自动安装依赖、构建并启动；以后同一条命令。启动后打开 <http://127.0.0.1:5678>（命令会尝试自动打开浏览器）。
+
+**没有 API key 也可以先启动。** 打开右上角 **⚙ 运行设置**，填写：
+
+- API key
+- 工作区
+- Provider / 模型 / 端点
+- 沙箱权限 / 审批模式
+
+保存后立即生效，页面会自动刷新。以后重启 `npm start` 会使用页面最后一次保存的工作区。
+
+> API key 也可以用 `<工作区>/.env` 里的 `DEEPSEEK_API_KEY`，或运行 `porterai auth set`；
+> 环境变量（包括 `.env`）优先于页面保存的凭据。
+
+> 要求 Node.js ≥ 20.11。Windows / macOS / Linux 都可以。
+> 安装到本机后，也可以在任意目录使用 `porterai start`。
+
+## 离线体验（不需要 API key）
+
+```powershell
+node dist\cli\main.js demo
 ```
 
 `demo` 会在系统临时目录里跑六个场景并清理：
@@ -64,91 +88,43 @@ mcp       内存 MCP server + 远端工具注册
 longrun   目标状态机 / 定时补发 / 跨会话检索
 ```
 
----
+## 安装到本机（可选）
 
-## 安装
+### Windows
 
-### 方式一：Windows 一键安装（推荐给最终用户）
-
-不需要管理员权限。默认安装到 `%LOCALAPPDATA%\PorterAI`，也可以用 `-Prefix` **自选安装目录**（例如 D 盘，很多人会这样选）：
+不需要管理员权限。默认装到 `%LOCALAPPDATA%\PorterAI`，也可以用 `-Prefix` 自选目录：
 
 ```powershell
-# 自定义目录（推荐：装到 D 盘等非系统盘）
+# 装到 D 盘（自定义目录）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Prefix "D:\Tools\PorterAI"
 
-# 使用默认目录（C 盘用户目录）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1
+# 安装后启动
+& "D:\Tools\PorterAI\porterai.cmd" start
 ```
 
-脚本会检查 Node、把包安装到指定目录、把该目录加入**用户级** PATH，并执行 `porterai --version` 自检。
-`install.cmd` 是批处理包装器（**不是 .exe**），双击会使用默认 C 盘目录；要装 D 盘请用上面的命令行。
-
-其它参数：
-
-```powershell
-.\scripts\install.ps1 -InstallNode                 # 缺 Node 时用 winget 装 LTS
-.\scripts\install.ps1 -NoPath                      # 不改 PATH，用完整路径调用
-.\scripts\install.ps1 -Prefix "D:\Tools\PorterAI" -Force  # 升级/重装到同一目录
-```
-
-卸载：用**同一个** `-Prefix`：
+卸载用同一个 `-Prefix`：
 
 ```powershell
 .\scripts\uninstall.ps1 -Prefix "D:\Tools\PorterAI"
 ```
 
-不会删除各项目里的 `.porterai/` 会话数据。
+`install.cmd` 是双击包装器（**不是 .exe**），默认装 C 盘；更多参数见 [FAQ](docs/faq.md#能安装到-d-盘吗)。
 
-> 目前**不提供 `.exe` 安装包**。Windows 可选 PowerShell 安装器、npm 或源码三种方式；
-> 需要带文件夹选择器的图形化安装器，可以后续用 Inno Setup / WiX 打包（见 [FAQ](docs/faq.md#有-exe-安装包吗)）。
-
-### 方式二：npm
+### npm
 
 ```powershell
 npm install -g porterai-harness
-porterai --version
+porterai start
 ```
 
-> 如果 npm 上还没有这个包（刚把仓库上传），先用方式一/方式三，或从 GitHub 安装：
-> `npm install -g github:grenouille-tony/porterai-harness`。发布后即可直接 `npm i -g`。
-
-要求 **Node.js ≥ 20.11**（推荐 22 LTS）。macOS / Linux 同样适用。
-
-### 方式三：从源码
-
-```bash
-git clone https://github.com/grenouille-tony/porterai-harness.git
-cd porterai-harness
-npm ci
-npm run build
-npm test
-node dist/cli/main.js --version
-```
-
-> 安装慢？国内可加镜像：`npm install -g porterai-harness --registry=https://registry.npmmirror.com`。
-
----
-
-## 第一次使用
+安装慢可加镜像：
 
 ```powershell
-cd D:\my-project
-porterai init                                  # 生成配置、PORTERAI.md、示例技能
-$env:DEEPSEEK_API_KEY="sk-..."                 # 或：porterai auth set
-porterai doctor                                # 环境体检
-porterai run "读一下 README，总结这个项目并列出 3 个改进点"
-porterai serve                                 # 打开 http://127.0.0.1:5678
+npm install -g porterai-harness --registry=https://registry.npmmirror.com
 ```
 
-`porterai init` 生成的东西：
-
-```text
-porterai.config.json     组合文件：模型、沙箱、插件、MCP、压缩、并发
-PORTERAI.md              给 agent 的项目说明（会自动进系统提示词）
-.env.example             密钥模板（真实 .env 已被 .gitignore）
-skills/example/SKILL.md  一个可直接改的技能
-.porterai/               会话、日志、落盘、目标、定时（已 gitignore）
-```
+> 目前不提供 `.exe` 安装包。需要图形化安装器可后续用 Inno Setup / WiX 打包。
+> `porterai init` 仍可用于生成项目配置、`PORTERAI.md` 和示例技能；不初始化也可以直接在 Web 设置里配置。
 
 ---
 
@@ -216,7 +192,7 @@ porterai capabilities   # 看到 word_count 工具、code-review 技能、echo M
 
 ### 5. 产品化前端与可观测性
 
-- Web UI：会话列表、消息流、可折叠工具卡片、计划进度、流式输出、停止、审批弹窗、能力面板、深色/浅色/跟随系统主题、运行设置面板、Token 用量。
+- Web UI：会话列表、消息流、可折叠工具卡片、计划进度、流式输出、停止、审批弹窗、能力面板、深色/浅色主题、可编辑运行设置（API key/工作区/模型/端点/权限）、Token 用量。
 - 推/拉分离：SSE 只推"有新事件/新 token/审批请求"，渲染数据永远来自 `/api/sessions/:id` 投影。
 - 结构化日志：`.porterai/logs/harness-YYYY-MM-DD.jsonl`（自动脱敏）。
 - `doctor`：Node、目录可写、配置来源、API key、能力装配、会话完整性、daemon 锁，一次查清。
@@ -289,6 +265,7 @@ porterai capabilities   # 看到 word_count 工具、code-review 技能、echo M
 porterai [run] [任务...]        新建会话跑一轮
 porterai chat                   交互式对话
 porterai resume <id> [任务...]  恢复会话（自动修复崩溃尾部）
+porterai start                  一键启动 Web UI 并打开浏览器
 porterai serve [--port 5678]    启动 Web UI
 porterai sessions               列出会话
 porterai replay <id>            重放对话（不调用模型）

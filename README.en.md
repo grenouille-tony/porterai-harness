@@ -32,73 +32,66 @@ an approval UI, structured logs, session locks, crash recovery, and hard safety 
 | **Safety** | "Please don't delete files" | Path sandbox (incl. Windows junctions), command rules, **fail-closed** approvals |
 | **Extensibility** | Edit the loop | Tools, policies, prompts, skills and MCP are registrations |
 
-## 30-second offline demo
+## Quick start
 
-```bash
-npm install -g porterai-harness
-porterai demo
+From the repository root:
+
+```powershell
+npm start
+```
+
+The first run installs dependencies, builds, starts the Web UI and opens <http://127.0.0.1:5678>;
+later runs use the same command. Open **⚙ Runtime settings** in the page to enter:
+
+- API key
+- workspace
+- provider / model / endpoint
+- sandbox and approval mode
+
+Saving applies the settings immediately and reloads the page. The next `npm start` uses the
+last saved workspace.
+
+> The API key can also come from `DEEPSEEK_API_KEY` in `<workspace>/.env`, or from
+> `porterai auth set`. Environment variables (including `.env`) take precedence over saved credentials.
+
+> Requires **Node.js ≥ 20.11**. Windows, macOS and Linux are supported.
+> After installing the package locally, `porterai start` does the same from any directory.
+
+## Offline demo (no API key)
+
+```powershell
+node dist\cli\main.js demo
 ```
 
 Six scenarios (tour, security, multi-agent, crash recovery, MCP, long-running) run in a temp
-directory and clean up after themselves. No API key required.
+directory and clean up after themselves.
 
-## Install
+## Install (optional)
 
-### Windows (recommended)
+### Windows
 
-No admin rights. The default target is `%LOCALAPPDATA%\PorterAI`, but you can choose any writable directory with `-Prefix` (for example, drive D):
+No admin rights. Default target is `%LOCALAPPDATA%\PorterAI`; choose another directory with `-Prefix`:
 
 ```powershell
-# Custom directory (recommended if C: is small)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Prefix "D:\Tools\PorterAI"
-
-# Default directory
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1
+& "D:\Tools\PorterAI\porterai.cmd" start
 ```
 
-The script checks Node, installs into the chosen directory, adds it to the **user** PATH, and verifies the CLI.
-`install.cmd` is a batch wrapper (not an `.exe`); double-clicking uses the default C: path—use the command above for D:.
-
-Other flags: `-InstallNode` (winget LTS), `-NoPath` (call the shim directly), `-Force` (upgrade/reinstall).
 Uninstall with the same prefix: `.\scripts\uninstall.ps1 -Prefix "D:\Tools\PorterAI"`.
-
-> There is **no `.exe` installer** yet. Windows uses the PowerShell installer, npm, or a source build.
-> A GUI installer with a folder picker can be added later with Inno Setup / WiX (see the [FAQ](docs/faq.md#有-exe-安装包吗)).
+`install.cmd` is a batch wrapper (not an `.exe`) and uses the default C: path.
 
 ### npm (all platforms)
 
 ```bash
 npm install -g porterai-harness
-porterai --version
+porterai start
 ```
 
-> Not published yet? Use the Windows installer, build from source, or
+> Not published yet? Use the Windows installer, or
 > `npm install -g github:grenouille-tony/porterai-harness`.
 
-Requires **Node.js ≥ 20.11** (22 LTS recommended).
-
-### From source
-
-```bash
-git clone https://github.com/grenouille-tony/porterai-harness.git
-cd porterai-harness
-npm ci && npm run build && npm test
-node dist/cli/main.js --version
-```
-
-## Quick start
-
-```powershell
-cd D:\my-project
-porterai init
-$env:DEEPSEEK_API_KEY="sk-..."
-porterai doctor
-porterai run "Read the README and list the three most important files."
-porterai serve            # http://127.0.0.1:5678
-```
-
-`porterai init` creates `porterai.config.json`, `PORTERAI.md` (auto-loaded project instructions),
-`.env.example`, an example skill, and a git-ignored `.porterai/` state directory.
+`porterai init` is still available for generating `porterai.config.json`, `PORTERAI.md` and an
+example skill; it is optional because the Web settings can configure everything.
 
 ## Features
 
@@ -116,7 +109,7 @@ porterai serve            # http://127.0.0.1:5678
   notices, workflow fan-out.
 - **Long-running** — persisted goals, RRULE-subset scheduler with catch-up, cross-session memory
   index, single-instance daemon.
-- **Surfaces** — CLI (19 commands), zero-build Web UI (SSE, tool cards, approvals, dark/light/system theme, runtime settings), HTTP API.
+- **Surfaces** — CLI, zero-build Web UI (SSE, tool cards, approvals, dark/light theme, editable runtime settings), HTTP API.
 
 ## Architecture
 
@@ -157,6 +150,7 @@ Read [docs/architecture.md](docs/architecture.md) for the long version.
 porterai [run] <task>          one-shot turn
 porterai chat                  interactive REPL
 porterai resume <id>           resume + repair
+porterai start                 Web UI (opens browser)
 porterai serve                 Web UI (HTTP + SSE)
 porterai sessions|replay|inspect|project
 porterai prompt|capabilities|config|doctor

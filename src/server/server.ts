@@ -474,6 +474,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
           .run(text, {
             hooks: {
               onAssistantDelta: (delta) => broadcast(id, 'delta', { delta }),
+              onReasoningDelta: (delta) => broadcast(id, 'reasoning', { delta }),
               onStep: (turn, step) => broadcast(id, 'status', { state: 'running', turn, step }),
               onToolCall: (call) => broadcast(id, 'tool', { phase: 'call', callId: call.id, name: call.name }),
               onToolResult: (call, outcome) =>

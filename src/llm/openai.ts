@@ -37,8 +37,18 @@ interface WireMessage {
 interface ChatCompletionChunk {
   model?: string
   choices?: Array<{
-    delta?: { content?: string | null; tool_calls?: WireToolCall[] }
-    message?: { content?: string | null; tool_calls?: WireToolCall[] }
+    delta?: {
+      content?: string | null
+      reasoning_content?: string | null
+      reasoning?: string | null
+      tool_calls?: WireToolCall[]
+    }
+    message?: {
+      content?: string | null
+      reasoning_content?: string | null
+      reasoning?: string | null
+      tool_calls?: WireToolCall[]
+    }
     finish_reason?: string | null
   }>
   usage?: { prompt_tokens?: number; completion_tokens?: number }
@@ -149,15 +159,23 @@ async function fetchOnce(
     }
 
     if (streaming) {
-      return await readStream(response, context.model, options.onTextDelta!, markEmitted)
+      return await readStream(
+        response,
+        context.model,
+        options.onTextDelta!,
+        markEmitted,
+        options.onReasoningDelta,
+      )
     }
     const json = (await response.json()) as ChatCompletionChunk
     const choice = json.choices?.[0]
     const message = choice?.message
     const text = normalizeContent(message?.content)
+    const reasoning = normalizeContent(message?.reasoning_content ?? message?.reasoning)
     const toolCalls = parseToolCalls(message?.tool_calls ?? [])
     return {
       text,
+      ...(reasoning === '' ? {} : { reasoning }),
       toolCalls,
       ...(json.usage === undefined
         ? {}
@@ -200,8 +218,10 @@ async function readStream(
   model: string,
   onTextDelta: (delta: string) => void,
   markEmitted: () => void,
+  onReasoningDelta?: (delta: string) => void,
 ): Promise<LlmResponse> {
   let text = ''
+  let reasoning = ''
   let finishReason: string | undefined
   let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined
   const toolAcc = new Map<number, { id?: string; name: string; args: string }>()
@@ -222,6 +242,12 @@ async function readStream(
       finishReason = choice.finish_reason
     }
     const delta = choice.delta
+    const reasoningDelta = normalizeContent(delta?.reasoning_content ?? delta?.reasoning)
+    if (reasoningDelta !== '') {
+      reasoning += reasoningDelta
+      markEmitted()
+      onReasoningDelta?.(reasoningDelta)
+    }
     if (delta?.content !== undefined && delta.content !== null && delta.content !== '') {
       text += delta.content
       markEmitted()
@@ -249,6 +275,7 @@ async function readStream(
 
   return {
     text,
+    ...(reasoning === '' ? {} : { reasoning }),
     toolCalls,
     ...(usage === undefined
       ? {}

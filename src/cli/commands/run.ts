@@ -20,19 +20,35 @@ export interface ExecutedTurn {
 
 export function hooksForTerminal(options: CliOptions): LoopHooks {
   let streamed = false
+  let reasoningStreamed = false
   const endStream = (): void => {
     if (!streamed) return
     process.stdout.write('\n')
     streamed = false
   }
+  const endReasoning = (): void => {
+    if (!reasoningStreamed) return
+    process.stdout.write('\n')
+    reasoningStreamed = false
+  }
   return {
     onStep: (turn, step) => {
       if (options.json) return
+      endReasoning()
       endStream()
       console.log(ui.dim(`\n▸ turn ${turn} · step ${step}`))
     },
+    onReasoningDelta: (delta) => {
+      if (options.json) return
+      if (!reasoningStreamed) {
+        process.stdout.write(ui.dim('\n  ✎ 思考 '))
+        reasoningStreamed = true
+      }
+      process.stdout.write(ui.dim(delta))
+    },
     onAssistantDelta: (delta) => {
       if (options.json) return
+      endReasoning()
       if (!streamed) {
         process.stdout.write('\n')
         streamed = true
@@ -41,17 +57,20 @@ export function hooksForTerminal(options: CliOptions): LoopHooks {
     },
     onToolCall: (call) => {
       if (options.json) return
+      endReasoning()
       endStream()
       console.log(ui.dim(`  → ${call.name} ${argsPreview(call.args)}`))
     },
     onToolResult: (call, outcome) => {
       if (options.json) return
+      endReasoning()
       const icon = outcome.isError ? ui.red('✗') : ui.green('✓')
       const ms = outcome.durationMs === undefined ? '' : ` ${outcome.durationMs}ms`
       console.log(`  ${icon} ${call.name}${ms} · ${firstLine(outcome.content, 100)}`)
     },
     onCompaction: (record) => {
       if (options.json) return
+      endReasoning()
       endStream()
       console.log(
         ui.yellow(

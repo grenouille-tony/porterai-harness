@@ -18,6 +18,7 @@ const state = {
   stream: null,
   liveEl: null,
   liveText: '',
+  liveReasoning: '',
   approvals: [],
   currentApproval: null,
   knownApprovals: new Set(),
@@ -42,6 +43,8 @@ const sendBtn = el('send')
 const stopBtn = el('stop')
 const liveEl = el('live')
 const liveTextEl = el('live-text')
+const liveReasoningEl = el('live-reasoning')
+const liveReasoningTextEl = el('live-reasoning-text')
 
 /* ───────────────────────────── 启动 ───────────────────────────── */
 
@@ -270,6 +273,10 @@ function connectStream(id) {
     const data = JSON.parse(event.data)
     appendDelta(data.delta ?? '')
   })
+  stream.addEventListener('reasoning', (event) => {
+    const data = JSON.parse(event.data)
+    appendReasoningDelta(data.delta ?? '')
+  })
   stream.addEventListener('status', (event) => {
     const data = JSON.parse(event.data)
     if (data.state === 'running') state.running = true
@@ -330,7 +337,8 @@ function render(view) {
   renderPlan(view.todos)
 
   const hasItems = view.items.length > 0
-  const showEmpty = !hasItems && !state.running && state.liveText === ''
+  const showEmpty =
+    !hasItems && !state.running && state.liveText === '' && state.liveReasoning === ''
   el('empty').classList.toggle('hidden', !showEmpty)
 
   // 重渲染时保留用户展开的工具卡片（否则每次事件都会收起）
@@ -365,6 +373,18 @@ function renderItem(item) {
   if (item.kind === 'message') {
     const node = document.createElement('article')
     node.className = `message ${item.role}`
+    if (item.reasoning !== undefined && item.reasoning !== '') {
+      const details = document.createElement('details')
+      details.className = 'reasoning'
+      details.open = true
+      const summary = document.createElement('summary')
+      summary.textContent = '思考过程'
+      const reasoning = document.createElement('div')
+      reasoning.className = 'reasoning-text markdown'
+      reasoning.appendChild(renderMarkdown(item.reasoning))
+      details.append(summary, reasoning)
+      node.appendChild(details)
+    }
     const body = document.createElement('div')
     body.className = 'markdown'
     body.appendChild(renderMarkdown(item.text))
@@ -551,20 +571,37 @@ function showLive() {
 
 function clearLiveText() {
   state.liveText = ''
+  state.liveReasoning = ''
   liveTextEl.replaceChildren()
+  liveReasoningTextEl.replaceChildren()
+  liveReasoningEl.classList.add('hidden')
 }
 
 function clearLive() {
   state.liveEl = null
   state.liveText = ''
+  state.liveReasoning = ''
   liveEl.classList.add('hidden')
   liveTextEl.replaceChildren()
+  liveReasoningTextEl.replaceChildren()
+  liveReasoningEl.classList.add('hidden')
 }
 
 function appendDelta(delta) {
   if (delta === '') return
   if (state.liveEl === null) showLive()
   state.liveText += delta
+  if (state.pinned) scrollToBottom()
+  scheduleLiveRender()
+}
+
+function appendReasoningDelta(delta) {
+  if (delta === '') return
+  if (state.liveEl === null) showLive()
+  if (state.liveReasoning === '' && state.liveText === '') {
+    liveTextEl.replaceChildren()
+  }
+  state.liveReasoning += delta
   if (state.pinned) scrollToBottom()
   scheduleLiveRender()
 }
@@ -576,6 +613,13 @@ function scheduleLiveRender() {
   requestAnimationFrame(() => {
     liveRenderQueued = false
     if (state.liveEl === null) return
+    if (state.liveReasoning === '') {
+      liveReasoningEl.classList.add('hidden')
+      liveReasoningTextEl.replaceChildren()
+    } else {
+      liveReasoningEl.classList.remove('hidden')
+      liveReasoningTextEl.replaceChildren(renderMarkdown(state.liveReasoning))
+    }
     liveTextEl.replaceChildren(renderMarkdown(state.liveText))
     if (state.pinned) scrollToBottom()
   })

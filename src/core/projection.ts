@@ -18,6 +18,8 @@ export type ViewItem =
       seq: number
       role: 'user' | 'assistant'
       text: string
+      /** 模型思考内容（模型支持时）；只在 UI 展示，不作为后续模型输入 */
+      reasoning?: string
       at: number
     }
   | {
@@ -87,6 +89,7 @@ export interface ProjectMeta {
 const RESULT_PREVIEW_LIMIT = 50_000
 const ARGS_LIMIT = 4_000
 const SUMMARY_LIMIT = 800
+const REASONING_PREVIEW_LIMIT = 50_000
 
 export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel {
   const items: ViewItem[] = []
@@ -137,11 +140,20 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
         })
         break
       }
-      case 'assistant/message':
-        if (event.data.text.trim() !== '') {
-          items.push({ kind: 'message', seq, role: 'assistant', text: event.data.text, at: event.time })
+      case 'assistant/message': {
+        const reasoning = event.data.reasoning?.trim() ?? ''
+        if (event.data.text.trim() !== '' || reasoning !== '') {
+          items.push({
+            kind: 'message',
+            seq,
+            role: 'assistant',
+            text: event.data.text,
+            ...(reasoning === '' ? {} : { reasoning: truncate(reasoning, REASONING_PREVIEW_LIMIT) }),
+            at: event.time,
+          })
         }
         break
+      }
       case 'tool/result': {
         const call = calls.get(event.data.callId)
         items.push({

@@ -64,7 +64,14 @@ export interface SessionEventMap {
   'step/end': { turn: number; step: number }
   'system/message': { text: string }
   'user/message': { text: string; source: MessageSource }
-  'assistant/message': { text: string; toolCalls: ToolCall[]; usage?: TokenUsage; model?: string }
+  'assistant/message': {
+    text: string
+    /** DeepSeek/兼容端点的 reasoning_content；只展示和审计，不回传模型历史 */
+    reasoning?: string
+    toolCalls: ToolCall[]
+    usage?: TokenUsage
+    model?: string
+  }
   'tool/call': { turn: number; step: number; callId: string; name: string; args: string }
   'tool/result': {
     turn: number

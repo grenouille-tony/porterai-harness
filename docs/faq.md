@@ -219,6 +219,12 @@ porterai serve --cwd D:\my-project --sandbox=workspace-write
 可以。右上角的主题按钮只在 **深色 ↔ 浅色** 之间切换；「运行设置」里也有同一个下拉框。
 选择保存在浏览器 localStorage，不会影响其他人。
 
+### 为什么看不到模型的思考过程？
+
+思考内容来自模型返回的 `reasoning_content`。当前 DeepSeek API 里 `deepseek-chat` 不返回该字段；
+请在运行设置里选择会返回它的模型，例如 `deepseek-flash`、`deepseek-v4-pro` 或 `deepseek-reasoner`。
+返回后 Web UI 会显示可折叠的「思考过程」，CLI 也会流式打印灰色的思考内容。
+
 ### `.env` 放在仓库根目录为什么没生效？
 
 PorterAI 读取的是**工作区**的 `.env`，不是启动命令所在目录的：

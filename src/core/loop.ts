@@ -27,6 +27,7 @@ import { estimateMessagesTokens } from './tokens.js'
 export interface LoopHooks {
   onStep?(turn: number, step: number): void
   onAssistantDelta?(delta: string): void
+  onReasoningDelta?(delta: string): void
   onToolCall?(call: { id: string; name: string; args: Record<string, unknown> }, turn: number, step: number): void
   onToolResult?(
     call: { id: string; name: string; args: Record<string, unknown> },
@@ -151,6 +152,7 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         {
           ...(options.signal === undefined ? {} : { signal: options.signal }),
           ...(hooks.onAssistantDelta === undefined ? {} : { onTextDelta: hooks.onAssistantDelta }),
+          ...(hooks.onReasoningDelta === undefined ? {} : { onReasoningDelta: hooks.onReasoningDelta }),
         },
       )
 
@@ -166,6 +168,9 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
 
       record('assistant/message', {
         text: response.text,
+        ...(response.reasoning === undefined || response.reasoning === ''
+          ? {}
+          : { reasoning: response.reasoning }),
         toolCalls: response.toolCalls,
         ...(response.usage === undefined ? {} : { usage: response.usage }),
         ...(response.model === undefined ? {} : { model: response.model }),

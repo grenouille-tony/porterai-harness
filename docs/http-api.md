@@ -29,6 +29,7 @@ porterai serve --host 0.0.0.0 --token "long-random-token"
 - 审批弹窗（批准/拒绝，决定写入日志）
 - 能力面板（工具/技能/插件/MCP/参数）
 - 深色 / 浅色主题（右上角切换；选择保存在 localStorage）
+- 模型思考过程（`reasoning_content`，模型支持时；流式显示并保留在会话事件里）
 - 运行设置面板（编辑 API key、工作区、provider/模型/端点、沙箱、审批；保存后重建并刷新）
 - 运行状态与 token 用量
 
@@ -142,6 +143,7 @@ Content-Type: text/event-stream
 | `status` | `{state, turn?, step?, endedWith?, usage?, answer?}` | 运行状态变化 |
 | `session-event` | `{seq, type, at}` | 有新持久事件；客户端应重新拉投影 |
 | `delta` | `{delta}` | 瞬态 token 增量（不落日志） |
+| `reasoning` | `{delta}` | 瞬态思考内容增量（模型支持 `reasoning_content` 时；不落日志，结束时存入 `assistant/message.reasoning`） |
 | `tool` | `{phase, callId, name, isError?, durationMs?}` | 工具开始/结束（用于即时反馈） |
 | `compaction` | `{shadowed, before, after}` | 发生压缩 |
 | `approval` | `{id, sessionId, tool, reason, argsPreview, ...}` | 需要审批 |

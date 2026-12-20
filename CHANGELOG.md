@@ -11,6 +11,8 @@
   保存后服务重建运行环境并刷新页面。
 - 启动：`npm start` 自动安装依赖/构建并启动 Web UI（尝试打开浏览器）；`porterai start` 一键启动；
   没有 `--cwd` 时使用 Web 设置最后一次保存的工作区。
+- 模型适配/Web UI：解析并展示 DeepSeek 等 OpenAI 兼容端点的 `reasoning_content`（思考过程），
+  流式显示并写入 `assistant/message.reasoning` 供回放/审计。
 
 ### Fixed
 

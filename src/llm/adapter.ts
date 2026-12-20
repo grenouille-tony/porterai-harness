@@ -21,10 +21,14 @@ export interface LlmCallOptions {
   signal?: AbortSignal
   /** 流式文本增量（瞬态，不落日志） */
   onTextDelta?: (delta: string) => void
+  /** 流式思考内容增量（瞬态，不落日志；最终整段写入 assistant/message.reasoning） */
+  onReasoningDelta?: (delta: string) => void
 }
 
 export interface LlmResponse {
   text: string
+  /** 模型返回的思考内容（如 DeepSeek 的 reasoning_content；仅展示/审计，不回传模型） */
+  reasoning?: string
   toolCalls: ToolCall[]
   usage?: TokenUsage
   finishReason?: string

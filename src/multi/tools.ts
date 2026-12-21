@@ -1,7 +1,7 @@
 /**
  * PorterAI Harness · 多智能体工具
  *
- * 三组能力，八个工具：
+ * 三组能力，九个工具：
  *   后台任务：bg_task / job_list / job_output / job_kill
  *   子代理：  subagent / wait_agent / list_agents / cancel_agent
  *   编排：    workflow（脚本里用 agent / parallel / pipeline 扇出）
@@ -14,6 +14,19 @@ import { ToolFailure, booleanArg, numberArg, stringArg, type ToolDefinition } fr
 import type { JobRegistry } from './jobs.js'
 import type { SubagentRegistry } from './subagent.js'
 import { runWorkflowScript } from './workflow.js'
+
+/** 根会话在 multiAgent.enabled 时可见的工具名；`porterai prompt` 用它预览会话提示词。 */
+export const MULTI_AGENT_TOOL_NAMES = [
+  'bg_task',
+  'job_list',
+  'job_output',
+  'job_kill',
+  'subagent',
+  'wait_agent',
+  'list_agents',
+  'cancel_agent',
+  'workflow',
+] as const
 
 export interface MultiToolDeps {
   jobs: JobRegistry

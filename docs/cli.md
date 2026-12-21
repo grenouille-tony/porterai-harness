@@ -113,8 +113,9 @@ porterai project s-...    # 与 Web 相同的视图模型
 porterai prompt
 ```
 
-打印分段系统提示词（identity / environment / instructions / tools / skills / policy）及字符数。
-用于确认 `PORTERAI.md`、技能摘要是否按预期进入。
+打印分段系统提示词（identity / environment / instructions / tools / skills / policy 以及按需出现的
+`tool:fs` / `tool:shell` / `tool:web` / `tool:background` / `tool:subagent` / `tool:workflow`）及字符数。
+用于确认 `PORTERAI.md`、技能摘要和当前工具对应的指导是否按预期进入。
 
 ### `capabilities`
 

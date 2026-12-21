@@ -225,10 +225,17 @@ stdio，一行一条 JSON-RPC 2.0：
 30  tools
 35  skills
 40  policy
+50  tool:fs          （文件工具可见时）
+52  tool:shell       （run_cmd 可见时）
+54  tool:web         （web_fetch / web_search 可见时）
+56  tool:background  （后台任务工具可见时）
+58  tool:subagent    （子代理工具可见时）
+60  tool:workflow    （workflow 可见时）
 100+ 插件段落
 ```
 
-段落名不能重复；空段落会被丢弃。`porterai prompt` 可以查看组装结果与各段字符数。
+段落名不能重复；空段落会被丢弃。`tool:*` 段落在相应工具不可见时返回空串，不会挤进系统提示词；
+它们只提供使用指导，完整参数仍由 API 的 `tools` 字段传递。`porterai prompt` 可以查看组装结果与各段字符数。
 
 ## 测试你的扩展
 

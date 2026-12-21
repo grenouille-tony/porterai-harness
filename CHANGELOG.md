@@ -13,6 +13,9 @@
   没有 `--cwd` 时使用 Web 设置最后一次保存的工作区。
 - 模型适配/Web UI：解析并展示 DeepSeek 等 OpenAI 兼容端点的 `reasoning_content`（思考过程），
   流式显示并写入 `assistant/message.reasoning` 供回放/审计。
+- 系统提示词：增加按可见工具动态注入的 `tool:fs`、`tool:shell`、`tool:web`、`tool:background`、
+  `tool:subagent`、`tool:workflow` 指导段落（文件工具选择、命令失败/超时、网页不可信内容与引用、
+  后台任务收集、子代理/工作流协作），并保留原有精简 `policy` 与稳定环境段。
 
 ### Fixed
 

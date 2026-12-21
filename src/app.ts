@@ -33,6 +33,7 @@ import type { ResolvedAdapterInfo } from './llm/registry.js'
 import { MemoryIndex } from './longrun/memory.js'
 import { spillDirFor } from './security/spill.js'
 import { VERSION } from './core/version.js'
+import { MULTI_AGENT_TOOL_NAMES } from './multi/tools.js'
 import type { SessionRuntime } from './runtime.js'
 
 export interface PorterAIOptions {
@@ -300,13 +301,19 @@ export class PorterAI {
   async assemblePrompt(): Promise<{ text: string; sections: Array<{ name: string; order: number; chars: number }> }> {
     const { loadInstructions } = await import('./core/prompt.js')
     const assembler = new PromptAssembler([...defaultSections(), ...this.promptSections])
+    const toolNames = [...this.baseRegistry.names()]
+    if (this.config.multiAgent.enabled) {
+      for (const name of MULTI_AGENT_TOOL_NAMES) {
+        if (!toolNames.includes(name)) toolNames.push(name)
+      }
+    }
     return assembler.assemble({
       workspace: this.config.workspace,
       sandbox: this.config.sandbox,
       approval: this.config.approval,
       model: `${this.config.provider}:${this.config.model}`,
       platform: `${process.platform} ${process.arch} · node ${process.version}`,
-      tools: this.baseRegistry.names(),
+      tools: toolNames,
       plugins: this.plugins.map((plugin) => plugin.name),
       skills: this.skills.map((skill) => ({ name: skill.name, description: skill.description })),
       instructions: loadInstructions(this.config.workspace, this.config.instructions),

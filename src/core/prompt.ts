@@ -48,6 +48,7 @@ export interface AssembledSection {
   name: string
   order: number
   chars: number
+  text: string
 }
 
 export interface Assembly {
@@ -359,6 +360,7 @@ export class PromptAssembler {
         name: section.name,
         order: section.order,
         chars: section.text.length,
+        text: section.text,
       })),
     }
   }

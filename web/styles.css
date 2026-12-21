@@ -1607,3 +1607,507 @@ html[data-theme="light"] .tool.error .tool-icon {
 html[data-theme="light"] .toast {
   box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
 }
+
+/* ───────────────────────────── trajectory ───────────────────────────── */
+
+.view-tabs {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--border);
+  background: var(--topbar-bg);
+}
+
+.view-tab {
+  position: relative;
+  padding: 9px 13px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.view-tab:hover {
+  color: var(--text);
+}
+
+.view-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.trajectory-transcript {
+  padding-top: 18px;
+  padding-bottom: 20px;
+  scroll-behavior: auto;
+}
+
+.trajectory-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(980px, 100%);
+  margin: 0 auto;
+}
+
+.trajectory-empty {
+  margin: 12vh auto 0;
+  max-width: 520px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.trajectory-turn {
+  margin: 14px 0 4px;
+  padding: 3px 10px;
+  color: var(--faint);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  border-bottom: 1px solid var(--border);
+}
+
+.trajectory-turn:first-child {
+  margin-top: 0;
+}
+
+.trajectory-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 5px 10px;
+  border-radius: 6px;
+}
+
+.trajectory-row:hover {
+  background: var(--surface-1);
+}
+
+.trajectory-role {
+  margin-top: 2px;
+  text-align: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+
+.trajectory-user .trajectory-role {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.trajectory-assistant .trajectory-role {
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+.trajectory-tool .trajectory-role,
+.trajectory-compaction .trajectory-role {
+  color: var(--accent-2);
+  background: var(--surface-2);
+}
+
+.trajectory-body {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.trajectory-step {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.trajectory-prompt-button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.trajectory-prompt-button:hover .trajectory-prompt-hint,
+.trajectory-prompt-button:hover {
+  color: var(--accent);
+}
+
+.trajectory-prompt-meta {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.trajectory-prompt-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.trajectory-text {
+  color: var(--text);
+}
+
+.trajectory-text > *:first-child {
+  margin-top: 0;
+}
+
+.trajectory-text > *:last-child {
+  margin-bottom: 0;
+}
+
+.trajectory-thinking {
+  margin-bottom: 6px;
+}
+
+.trajectory-thinking > summary {
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.trajectory-thinking[open] > summary {
+  margin-bottom: 4px;
+}
+
+.trajectory-thinking .reasoning-text {
+  padding-left: 10px;
+  border-left: 2px solid var(--border-strong);
+}
+
+.trajectory-muted {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.trajectory-context > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.trajectory-context-status {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 10px;
+  color: var(--faint);
+}
+
+.trajectory-context-status.active {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 35%, transparent);
+  background: var(--success-soft);
+}
+
+.trajectory-context-status.replaced {
+  opacity: 0.72;
+}
+
+.trajectory-context-text,
+.trajectory-compaction-summary {
+  margin: 6px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface-1);
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.trajectory-context:not(.active) .trajectory-context-text {
+  border-left-color: var(--border-strong);
+  opacity: 0.8;
+}
+
+.trajectory-tool {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.trajectory-tool > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 5px 9px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.trajectory-tool > summary::-webkit-details-marker {
+  display: none;
+}
+
+.trajectory-tool-name {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.trajectory-tool-meta {
+  color: var(--success);
+  font-size: 10.5px;
+}
+
+.trajectory-tool.error .trajectory-tool-meta {
+  color: var(--danger);
+}
+
+.trajectory-tool-args {
+  overflow: hidden;
+  flex: 1 1 180px;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.trajectory-tool-body {
+  padding: 0 9px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.trajectory-tool-section {
+  margin-top: 7px;
+}
+
+.trajectory-tool-section-title {
+  margin-bottom: 3px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.trajectory-tool-section pre {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--code-text);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.trajectory-compaction > summary {
+  cursor: pointer;
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.trajectory-notice {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.prompt-dialog .dialog-body {
+  display: flex;
+  flex-direction: column;
+  max-height: min(86vh, 860px);
+}
+
+.prompt-dialog-meta {
+  margin-bottom: 10px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.prompt-tabs {
+  display: flex;
+  gap: 4px;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+
+.prompt-tab {
+  padding: 7px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.prompt-tab:hover {
+  color: var(--text);
+}
+
+.prompt-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.prompt-dialog-content {
+  flex: 1;
+  min-height: 80px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.prompt-sections,
+.prompt-tools,
+.prompt-update {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.prompt-section {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-subtle);
+}
+
+.prompt-section > summary {
+  padding: 6px 9px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.prompt-section[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.prompt-pre {
+  margin: 0;
+  padding: 9px 10px;
+  background: var(--code-bg);
+  color: var(--code-text);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 300px;
+  overflow: auto;
+}
+
+.prompt-tool-description {
+  margin: 8px 10px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.prompt-update h3 {
+  margin: 6px 0 0;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
+.prompt-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.prompt-diff-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.prompt-diff-badge {
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.prompt-diff-row.added .prompt-diff-badge {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 35%, transparent);
+}
+
+.prompt-diff-row.removed .prompt-diff-badge {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+
+.prompt-diff-name {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.prompt-diff-detail {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.prompt-diff-detail summary {
+  cursor: pointer;
+}
+
+.prompt-diff-detail pre {
+  margin: 5px 0 0;
+  padding: 7px 8px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--code-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono);
+  font-size: 11px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+@media (max-width: 720px) {
+  .view-tabs {
+    padding: 0 12px;
+  }
+  .trajectory-transcript {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .trajectory-row {
+    grid-template-columns: 46px minmax(0, 1fr);
+    gap: 6px;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .trajectory-prompt-hint {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}

@@ -76,6 +76,7 @@ CLI / Web 收到 TurnResult
 | 步 | `step/start`、`step/end` | 否 |
 | 消息 | `system/message`、`user/message`、`assistant/message`、`tool/result` | **是** |
 | 工具 | `tool/call` | 否（执行前记录，供审计/配对） |
+| 请求快照 | `request/header`（provider/model/完整工具定义） | 否（仅首次及变化时记录） |
 | 计划 | `todo/updated` | 否 |
 | 审批 | `approval/requested`、`approval/decided` | 否 |
 | 压缩 | `compaction/start`、`compaction/summary`、`compaction/end` | 否 |
@@ -93,6 +94,10 @@ CLI / Web 收到 TurnResult
 
 被遮蔽的事件仍在日志里（可审计），但不再进入模型历史。压缩摘要本身是一条
 `user/message`（source=`compact-checkpoint`），所以"模型可见即已记录"。
+
+`system/message` 可带 sections 快照，供 `GET /api/sessions/:id/trajectory` 分段展示。
+系统提示词变化时，新事件用 `surfaceOp: replace` 替换旧 system 节点，因此模型历史只保留当前版本，
+而原始日志仍保留旧版本供轨迹对比。
 
 ### 运行时上下文
 

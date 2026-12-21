@@ -12,7 +12,14 @@ import type { LlmAdapter } from '../llm/adapter.js'
 import type { ToolDefinition, ToolContext } from '../tools/types.js'
 import type { TokenUsage } from './types.js'
 import type { SessionLog } from './session.js'
-import type { MessageSource, SessionEvent, SessionEventMap, SessionEventType, TurnEndReason } from './events.js'
+import type {
+  MessageSource,
+  RequestHeaderSnapshot,
+  SessionEvent,
+  SessionEventMap,
+  SessionEventType,
+  TurnEndReason,
+} from './events.js'
 import type { ToolPipeline, ToolExecution, ToolOutcome } from './pipeline.js'
 import type { SandboxMode } from '../security/sandbox.js'
 import type { Observations } from '../security/observation.js'
@@ -63,6 +70,8 @@ export interface LoopOptions {
   signal?: AbortSignal
   hooks?: LoopHooks
   taskSource?: MessageSource
+  /** provider/model 标识；用于请求头快照（旧调用方可不传，会从 promptContext 推断）。 */
+  requestMeta?: { provider: string; model: string }
 }
 
 export interface TurnResult {
@@ -92,7 +101,38 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
 
   record('turn/start', { turn })
   const assembly = options.prompt.assemble(options.promptContext)
-  if (session.systemText() !== assembly.text) record('system/message', { text: assembly.text })
+  if (session.systemText() !== assembly.text) {
+    const data = {
+      text: assembly.text,
+      sections: assembly.sections.map((section) => ({
+        name: section.name,
+        order: section.order,
+        chars: section.chars,
+        text: section.text,
+      })),
+    }
+    const previousSystem = session.lastSystemNode()
+    if (previousSystem === undefined) {
+      record('system/message', data)
+    } else {
+      session.append('system/message', data, {
+        surfaceOp: { op: 'replace', startSeq: previousSystem, endSeq: previousSystem },
+        sourceEventSeqs: [previousSystem],
+      })
+    }
+  }
+  const requestHeader: RequestHeaderSnapshot = {
+    provider: options.requestMeta?.provider ?? requestIdentity(options.promptContext.model).provider,
+    model: options.requestMeta?.model ?? requestIdentity(options.promptContext.model).model,
+    tools: specs,
+  }
+  const previousHeader = lastRequestHeader(session)
+  if (previousHeader === undefined || JSON.stringify(previousHeader) !== JSON.stringify(requestHeader)) {
+    record('request/header', {
+      header: requestHeader,
+      reason: previousHeader === undefined ? 'initial' : 'change',
+    })
+  }
   record('user/message', { text: options.task, source: options.taskSource ?? 'user' })
 
   let step = 0
@@ -279,4 +319,18 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
       usage,
     })
   }
+}
+
+function requestIdentity(model: string): { provider: string; model: string } {
+  const separator = model.indexOf(':')
+  if (separator <= 0) return { provider: '', model }
+  return { provider: model.slice(0, separator), model: model.slice(separator + 1) }
+}
+
+function lastRequestHeader(session: SessionLog): RequestHeaderSnapshot | undefined {
+  for (let index = session.events.length - 1; index >= 0; index -= 1) {
+    const event = session.events[index]
+    if (event?.type === 'request/header') return event.data.header
+  }
+  return undefined
 }

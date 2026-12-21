@@ -26,6 +26,9 @@ const state = {
   pinned: true,
   config: null,
   themeMode: 'dark',
+  tab: 'chat',
+  trajectory: null,
+  promptDialog: null,
 }
 
 const THEME_KEY = 'porterai.theme'
@@ -45,6 +48,8 @@ const liveEl = el('live')
 const liveTextEl = el('live-text')
 const liveReasoningEl = el('live-reasoning')
 const liveReasoningTextEl = el('live-reasoning-text')
+const trajectoryView = el('trajectory-view')
+const trajectoryItemsEl = el('trajectory-items')
 
 /* ───────────────────────────── 启动 ───────────────────────────── */
 
@@ -56,6 +61,7 @@ async function boot() {
   bindEvents()
   await Promise.all([loadConfig(), loadSessions()])
   const params = new URL(window.location.href).searchParams
+  if (params.get('tab') === 'trajectory') state.tab = 'trajectory'
   const linked = params.get('session')
   const last = localStorage.getItem('porterai.lastSession')
   const target =
@@ -67,6 +73,8 @@ async function boot() {
   } else {
     renderEmpty()
   }
+  applyTabVisibility()
+  if (state.tab === 'trajectory') renderTrajectory()
   autoResize()
 }
 
@@ -130,6 +138,10 @@ function bindEvents() {
     event.preventDefault()
   })
   el('toggle-sidebar').addEventListener('click', () => el('sidebar').classList.toggle('open'))
+  el('tab-chat').addEventListener('click', () => void setTab('chat'))
+  el('tab-trajectory').addEventListener('click', () => void setTab('trajectory'))
+  el('prompt-close').addEventListener('click', () => el('prompt-dialog').close())
+  el('prompt-copy').addEventListener('click', () => void copyPromptDialog())
 
   input.addEventListener('input', () => {
     autoResize()
@@ -212,6 +224,8 @@ async function createSession() {
 
 async function openSession(id) {
   state.sessionId = id
+  state.trajectory = null
+  state.promptDialog = null
   localStorage.setItem('porterai.lastSession', id)
   el('sidebar').classList.remove('open')
   clearLive()
@@ -243,7 +257,11 @@ async function refresh({ forceScroll = false } = {}) {
     state.view = view
     state.running = view.status.state === 'running'
     render(view)
-    if (shouldStick) scrollToBottom()
+    if (state.tab === 'trajectory') {
+      await loadTrajectory()
+    } else if (shouldStick) {
+      scrollToBottom()
+    }
   } catch (error) {
     showBanner(`会话加载失败：${error.message}`)
   }
@@ -256,6 +274,513 @@ function scheduleRefresh() {
     void refresh()
     void loadSessions()
   }, 120)
+}
+
+/* ───────────────────────────── 视图切换与轨迹 ───────────────────────────── */
+
+async function setTab(tab) {
+  if (tab !== 'chat' && tab !== 'trajectory') return
+  state.tab = tab
+  applyTabVisibility()
+  const url = new URL(window.location.href)
+  if (tab === 'trajectory') url.searchParams.set('tab', 'trajectory')
+  else url.searchParams.delete('tab')
+  window.history.replaceState({}, '', url.pathname + url.search + url.hash)
+  if (tab === 'trajectory') {
+    await loadTrajectory()
+  } else {
+    scrollToBottom()
+  }
+}
+
+function applyTabVisibility() {
+  const chat = state.tab === 'chat'
+  el('transcript').classList.toggle('hidden', !chat)
+  trajectoryView.classList.toggle('hidden', chat)
+  el('tab-chat').classList.toggle('active', chat)
+  el('tab-trajectory').classList.toggle('active', !chat)
+  el('tab-chat').setAttribute('aria-selected', String(chat))
+  el('tab-trajectory').setAttribute('aria-selected', String(!chat))
+}
+
+async function loadTrajectory() {
+  if (state.sessionId === '') {
+    state.trajectory = { items: [] }
+    renderTrajectory()
+    return
+  }
+  try {
+    state.trajectory = await api(`/api/sessions/${state.sessionId}/trajectory`)
+    if (state.tab === 'trajectory') renderTrajectory()
+  } catch (error) {
+    showBanner(`轨迹加载失败：${error.message}`)
+  }
+}
+
+function renderTrajectory() {
+  trajectoryItemsEl.replaceChildren()
+  const items = state.trajectory?.items ?? []
+  if (items.length === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'trajectory-empty'
+    empty.textContent = state.sessionId === ''
+      ? '还没有会话。发送一条消息后，这里会显示系统提示词、上下文、思考和工具调用。'
+      : '还没有轨迹。发送一条消息后，这里会显示系统提示词、上下文、思考和工具调用。'
+    trajectoryItemsEl.appendChild(empty)
+    return
+  }
+  const ordered = [...items].sort((a, b) => a.seq - b.seq)
+  const promptSeqs = ordered.filter((item) => item.kind === 'prompt').map((item) => item.seq)
+  let lastTurn = null
+  for (const item of ordered) {
+    if (item.turn !== null && item.turn !== lastTurn) {
+      lastTurn = item.turn
+      const turn = document.createElement('div')
+      turn.className = 'trajectory-turn'
+      turn.textContent = `第 ${item.turn} 轮`
+      trajectoryItemsEl.appendChild(turn)
+    }
+    const previousPromptSeq =
+      item.kind === 'prompt'
+        ? promptSeqs[promptSeqs.indexOf(item.seq) - 1] ?? null
+        : null
+    trajectoryItemsEl.appendChild(renderTrajectoryRow(item, previousPromptSeq))
+  }
+}
+
+function renderTrajectoryRow(item, previousPromptSeq) {
+  const row = document.createElement('article')
+  row.className = `trajectory-row trajectory-${item.kind}`
+  if (item.kind === 'context' && item.active) row.classList.add('active')
+  const role = document.createElement('div')
+  role.className = 'trajectory-role'
+  role.textContent = trajectoryRoleLabel(item)
+  const body = document.createElement('div')
+  body.className = 'trajectory-body'
+  if (item.turn !== null && item.step !== null) {
+    const step = document.createElement('span')
+    step.className = 'trajectory-step'
+    step.textContent = `step ${item.step}`
+    body.appendChild(step)
+  }
+
+  if (item.kind === 'prompt') {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'trajectory-prompt-button'
+    const title = document.createElement('span')
+    title.textContent = promptTitle(item.change)
+    const meta = document.createElement('span')
+    meta.className = 'trajectory-prompt-meta'
+    meta.textContent = [
+      item.sections === undefined ? null : `${item.sections.length} 个段落`,
+      item.toolsRecorded ? `${item.tools?.length ?? 0} 个工具` : '工具定义未记录',
+    ].filter(Boolean).join(' · ')
+    const hint = document.createElement('span')
+    hint.className = 'trajectory-prompt-hint'
+    hint.textContent = '查看详情 →'
+    button.append(title, meta, hint)
+    if (item.change !== 'initial') {
+      button.addEventListener('click', () => openPromptDialog(item.seq, 'update', previousPromptSeq))
+    } else {
+      button.addEventListener('click', () => openPromptDialog(item.seq, 'system', previousPromptSeq))
+    }
+    body.appendChild(button)
+  } else if (item.kind === 'user') {
+    const text = document.createElement('div')
+    text.className = 'trajectory-text'
+    text.appendChild(renderMarkdown(item.text))
+    body.appendChild(text)
+  } else if (item.kind === 'context') {
+    const details = document.createElement('details')
+    details.className = `trajectory-context${item.active ? ' active' : ''}`
+    const summary = document.createElement('summary')
+    const label = document.createElement('span')
+    label.textContent = contextLabel(item.source)
+    const status = document.createElement('span')
+    status.className = `trajectory-context-status${item.active ? ' active' : ' replaced'}`
+    status.textContent = item.active
+      ? '当前生效'
+      : `已替换${item.replacedBy === undefined ? '' : ` by #${item.replacedBy}`}`
+    summary.append(label, status)
+    const pre = document.createElement('pre')
+    pre.className = 'trajectory-context-text'
+    pre.textContent = item.text
+    details.append(summary, pre)
+    body.appendChild(details)
+  } else if (item.kind === 'assistant') {
+    if (item.reasoning !== undefined && item.reasoning !== '') {
+      const details = document.createElement('details')
+      details.className = 'trajectory-thinking'
+      const summary = document.createElement('summary')
+      summary.textContent = '思考（模型输出，不进入请求）'
+      const reasoning = document.createElement('div')
+      reasoning.className = 'reasoning-text markdown'
+      reasoning.appendChild(renderMarkdown(item.reasoning))
+      details.append(summary, reasoning)
+      body.appendChild(details)
+    }
+    if (item.text.trim() !== '') {
+      const text = document.createElement('div')
+      text.className = 'trajectory-text markdown'
+      text.appendChild(renderMarkdown(item.text))
+      body.appendChild(text)
+    } else if (item.reasoning === undefined) {
+      const only = document.createElement('span')
+      only.className = 'trajectory-muted'
+      only.textContent = '（仅工具调用）'
+      body.appendChild(only)
+    }
+  } else if (item.kind === 'tool') {
+    body.appendChild(renderTrajectoryTool(item))
+  } else if (item.kind === 'compaction') {
+    const details = document.createElement('details')
+    details.className = 'trajectory-compaction'
+    const summary = document.createElement('summary')
+    summary.textContent = `压缩：遮蔽 ${item.shadowed} 个节点`
+    const pre = document.createElement('pre')
+    pre.className = 'trajectory-compaction-summary'
+    pre.textContent = item.summary || '（无摘要）'
+    details.append(summary, pre)
+    body.appendChild(details)
+  } else {
+    const text = document.createElement('div')
+    text.className = 'trajectory-notice'
+    text.textContent = item.text
+    body.appendChild(text)
+  }
+  row.append(role, body)
+  return row
+}
+
+function renderTrajectoryTool(item) {
+  const details = document.createElement('details')
+  details.className = `trajectory-tool${item.status === 'error' ? ' error' : ''}`
+  const summary = document.createElement('summary')
+  const name = document.createElement('span')
+  name.className = 'trajectory-tool-name'
+  name.textContent = item.name
+  const meta = document.createElement('span')
+  meta.className = 'trajectory-tool-meta'
+  if (item.status === 'running') meta.textContent = '运行中…'
+  else {
+    const duration = item.durationMs === undefined ? '' : ` · ${item.durationMs}ms`
+    meta.textContent = `${item.status === 'error' ? '失败' : '完成'}${duration}`
+  }
+  const args = document.createElement('span')
+  args.className = 'trajectory-tool-args'
+  args.textContent = compactArgs(item.args)
+  summary.append(name, meta, args)
+  details.appendChild(summary)
+  const body = document.createElement('div')
+  body.className = 'trajectory-tool-body'
+  if (item.args !== '') body.appendChild(trajectorySection('参数', item.args))
+  if (item.result !== undefined) body.appendChild(trajectorySection(item.status === 'error' ? '错误结果' : '结果', item.result))
+  if (item.errorCode !== undefined) {
+    const code = document.createElement('div')
+    code.className = 'trajectory-muted'
+    code.textContent = `错误码：${item.errorCode}`
+    body.appendChild(code)
+  }
+  details.appendChild(body)
+  return details
+}
+
+function trajectorySection(label, text) {
+  const wrapper = document.createElement('div')
+  wrapper.className = 'trajectory-tool-section'
+  const heading = document.createElement('div')
+  heading.className = 'trajectory-tool-section-title'
+  heading.textContent = label
+  const pre = document.createElement('pre')
+  pre.textContent = truncate(text, 30_000)
+  wrapper.append(heading, pre)
+  return wrapper
+}
+
+function trajectoryRoleLabel(item) {
+  switch (item.kind) {
+    case 'prompt': return '系统'
+    case 'user': return '用户'
+    case 'context': return '上下文'
+    case 'assistant': return '助手'
+    case 'tool': return '工具'
+    case 'compaction': return '压缩'
+    default: return '系统'
+  }
+}
+
+function promptTitle(change) {
+  switch (change) {
+    case 'initial': return '初始系统提示词'
+    case 'system': return '系统提示词已更新'
+    case 'tools': return '工具已更新'
+    default: return '系统提示词和工具已更新'
+  }
+}
+
+function contextLabel(source) {
+  switch (source) {
+    case 'runtime-context': return '运行时上下文'
+    case 'job-notice': return '后台任务通知'
+    case 'goal-round': return '目标轮次'
+    case 'compaction-error': return '压缩错误'
+    default: return source
+  }
+}
+
+/* ───────────────────────────── 提示词对话框 ───────────────────────────── */
+
+let promptDialogState = null
+
+function openPromptDialog(seq, tab, previousSeq = null) {
+  const items = state.trajectory?.items ?? []
+  const item = items.find((candidate) => candidate.kind === 'prompt' && candidate.seq === seq)
+  if (item === undefined) return
+  const previous = previousSeq === null ? undefined : items.find((candidate) => candidate.kind === 'prompt' && candidate.seq === previousSeq)
+  promptDialogState = { item, previous, tab }
+  el('prompt-dialog').showModal()
+  renderPromptDialog()
+}
+
+function renderPromptDialog() {
+  if (promptDialogState === null) return
+  const { item, previous, tab } = promptDialogState
+  el('prompt-dialog-title').textContent = promptTitle(item.change)
+  el('prompt-dialog-meta').textContent = [
+    item.turn === null ? null : `第 ${item.turn} 轮`,
+    item.step === null ? null : `step ${item.step}`,
+    new Date(item.time).toLocaleString(),
+  ].filter(Boolean).join(' · ')
+  const tabs = el('prompt-tabs')
+  tabs.replaceChildren()
+  const allowed = item.change === 'initial' ? ['system', 'tools'] : ['update', 'system', 'tools']
+  for (const name of allowed) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = `prompt-tab${name === tab ? ' active' : ''}`
+    button.textContent = name === 'update' ? '更新' : name === 'system' ? '系统提示词' : '工具'
+    button.addEventListener('click', () => {
+      promptDialogState.tab = name
+      renderPromptDialog()
+    })
+    tabs.appendChild(button)
+  }
+  const content = el('prompt-dialog-content')
+  content.replaceChildren()
+  content.scrollTop = 0
+  if (tab === 'update') content.appendChild(renderPromptUpdate(item, previous))
+  else if (tab === 'system') content.appendChild(renderPromptSystem(item))
+  else content.appendChild(renderPromptTools(item))
+}
+
+function renderPromptSystem(item) {
+  const wrapper = document.createElement('div')
+  wrapper.className = 'prompt-sections'
+  if (item.system === null) {
+    const note = document.createElement('p')
+    note.className = 'muted'
+    note.textContent = '还没有记录系统提示词。'
+    wrapper.appendChild(note)
+    return wrapper
+  }
+  if (item.sections === undefined || item.sections.length === 0) {
+    const note = document.createElement('p')
+    note.className = 'settings-note'
+    note.textContent = '这条旧记录没有分段元数据，显示完整系统提示词。'
+    const pre = document.createElement('pre')
+    pre.className = 'prompt-pre'
+    pre.textContent = item.system
+    wrapper.append(note, pre)
+    return wrapper
+  }
+  for (const section of item.sections) {
+    const details = document.createElement('details')
+    details.className = 'prompt-section'
+    details.open = true
+    const summary = document.createElement('summary')
+    summary.textContent = `${section.name}  ·  ${section.chars} 字符`
+    const pre = document.createElement('pre')
+    pre.className = 'prompt-pre'
+    pre.textContent = section.text
+    details.append(summary, pre)
+    wrapper.appendChild(details)
+  }
+  return wrapper
+}
+
+function renderPromptTools(item) {
+  const wrapper = document.createElement('div')
+  wrapper.className = 'prompt-tools'
+  if (!item.toolsRecorded) {
+    const note = document.createElement('p')
+    note.className = 'muted'
+    note.textContent = '这条记录没有工具定义快照（旧会话）。'
+    wrapper.appendChild(note)
+    return wrapper
+  }
+  const tools = item.tools ?? []
+  if (tools.length === 0) {
+    const note = document.createElement('p')
+    note.className = 'muted'
+    note.textContent = '本次请求没有可用工具。'
+    wrapper.appendChild(note)
+    return wrapper
+  }
+  for (const tool of tools) {
+    const details = document.createElement('details')
+    details.className = 'prompt-section'
+    const summary = document.createElement('summary')
+    summary.textContent = tool.name
+    const description = document.createElement('p')
+    description.className = 'prompt-tool-description'
+    description.textContent = tool.description
+    const pre = document.createElement('pre')
+    pre.className = 'prompt-pre'
+    pre.textContent = JSON.stringify(tool.parameters, null, 2)
+    details.append(summary, description, pre)
+    wrapper.appendChild(details)
+  }
+  return wrapper
+}
+
+function renderPromptUpdate(item, previous) {
+  const wrapper = document.createElement('div')
+  wrapper.className = 'prompt-update'
+  if (previous === undefined) {
+    const note = document.createElement('p')
+    note.className = 'muted'
+    note.textContent = '这是首个提示词快照。'
+    wrapper.appendChild(note)
+    return wrapper
+  }
+  const systemChanges = diffPromptSections(previous, item)
+  const toolChanges = diffPromptTools(previous, item)
+  if (systemChanges.length === 0 && toolChanges.length === 0) {
+    const note = document.createElement('p')
+    note.className = 'muted'
+    note.textContent = '系统提示词和工具定义均未变化。'
+    wrapper.appendChild(note)
+    return wrapper
+  }
+  if (systemChanges.length > 0) {
+    const heading = document.createElement('h3')
+    heading.textContent = '系统提示词'
+    wrapper.appendChild(heading)
+    const list = document.createElement('div')
+    list.className = 'prompt-diff-list'
+    for (const change of systemChanges) {
+      const row = document.createElement('div')
+      row.className = `prompt-diff-row ${change.kind}`
+      const badge = document.createElement('span')
+      badge.className = 'prompt-diff-badge'
+      badge.textContent = change.kind === 'added' ? '新增' : change.kind === 'removed' ? '移除' : '更新'
+      const name = document.createElement('span')
+      name.className = 'prompt-diff-name'
+      name.textContent = change.name
+      row.append(badge, name)
+      if (change.previous !== undefined || change.next !== undefined) {
+        const detail = document.createElement('details')
+        detail.className = 'prompt-diff-detail'
+        const summary = document.createElement('summary')
+        summary.textContent = '查看新旧内容'
+        const before = document.createElement('pre')
+        before.textContent = change.previous ?? '（此前无此段）'
+        const after = document.createElement('pre')
+        after.textContent = change.next ?? '（已移除）'
+        detail.append(summary, before, after)
+        row.appendChild(detail)
+      }
+      list.appendChild(row)
+    }
+    wrapper.appendChild(list)
+  }
+  if (toolChanges.length > 0) {
+    const heading = document.createElement('h3')
+    heading.textContent = '工具'
+    wrapper.appendChild(heading)
+    const list = document.createElement('div')
+    list.className = 'prompt-diff-list'
+    for (const change of toolChanges) {
+      const row = document.createElement('div')
+      row.className = `prompt-diff-row ${change.kind}`
+      const badge = document.createElement('span')
+      badge.className = 'prompt-diff-badge'
+      badge.textContent = change.kind === 'added' ? '新增' : change.kind === 'removed' ? '移除' : '更新'
+      const name = document.createElement('span')
+      name.className = 'prompt-diff-name'
+      name.textContent = change.name
+      const detail = document.createElement('details')
+      detail.className = 'prompt-diff-detail'
+      const summary = document.createElement('summary')
+      summary.textContent = '查看 JSON 定义'
+      const pre = document.createElement('pre')
+      pre.textContent = JSON.stringify(change.tool, null, 2)
+      detail.append(summary, pre)
+      row.append(badge, name, detail)
+      list.appendChild(row)
+    }
+    wrapper.appendChild(list)
+  }
+  return wrapper
+}
+
+function diffPromptSections(previous, item) {
+  const before = new Map((previous.sections ?? []).map((section) => [section.name, section]))
+  const after = new Map((item.sections ?? []).map((section) => [section.name, section]))
+  const changes = []
+  for (const [name, section] of after) {
+    const old = before.get(name)
+    if (old === undefined) changes.push({ kind: 'added', name, next: section.text, order: section.order })
+    else if (old.text !== section.text || old.order !== section.order) {
+      changes.push({ kind: 'changed', name, previous: old.text, next: section.text, order: section.order })
+    }
+  }
+  for (const [name, section] of before) {
+    if (!after.has(name)) changes.push({ kind: 'removed', name, previous: section.text, order: section.order })
+  }
+  if (previous.sections === undefined || item.sections === undefined) {
+    if ((previous.system ?? '') !== (item.system ?? '')) {
+      changes.push({ kind: 'changed', name: '系统提示词文本（旧记录无分段元数据）', previous: previous.system ?? '', next: item.system ?? '' })
+    }
+  }
+  return changes
+}
+
+function diffPromptTools(previous, item) {
+  if (!previous.toolsRecorded || !item.toolsRecorded) {
+    if (previous.toolsRecorded !== item.toolsRecorded) {
+      return [{ kind: item.toolsRecorded ? 'added' : 'removed', name: '工具定义快照', tool: item.tools ?? [] }]
+    }
+    return []
+  }
+  const before = new Map((previous.tools ?? []).map((tool) => [tool.name, tool]))
+  const after = new Map((item.tools ?? []).map((tool) => [tool.name, tool]))
+  const changes = []
+  for (const [name, tool] of after) {
+    const old = before.get(name)
+    if (old === undefined) changes.push({ kind: 'added', name, tool })
+    else if (JSON.stringify(old) !== JSON.stringify(tool)) changes.push({ kind: 'changed', name, tool })
+  }
+  for (const [name, tool] of before) {
+    if (!after.has(name)) changes.push({ kind: 'removed', name, tool })
+  }
+  return changes
+}
+
+async function copyPromptDialog() {
+  if (promptDialogState === null) return
+  const { item, tab } = promptDialogState
+  let text = ''
+  if (tab === 'system') text = item.system ?? ''
+  else if (tab === 'tools') text = JSON.stringify(item.tools ?? [], null, 2)
+  else text = JSON.stringify(item, null, 2)
+  try {
+    await navigator.clipboard.writeText(text)
+    toast('已复制当前内容', 'info')
+  } catch {
+    toast('复制失败：浏览器不允许访问剪贴板', 'error')
+  }
 }
 
 /* ───────────────────────────── SSE ───────────────────────────── */

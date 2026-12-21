@@ -22,6 +22,7 @@ import type { AddressInfo } from 'node:net'
 import { PorterAI } from '../app.js'
 import type { SessionRuntime } from '../runtime.js'
 import { project } from '../core/projection.js'
+import { projectTrajectory } from '../core/trajectory.js'
 import { describeError, HarnessError } from '../core/errors.js'
 import { redact } from '../security/redact.js'
 import { VERSION } from '../core/version.js'
@@ -418,6 +419,11 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
       if (req.method === 'GET' && suffix === '') {
         const runtime = await getRuntime(id)
         sendJson(res, 200, view(runtime))
+        return
+      }
+      if (req.method === 'GET' && suffix === '/trajectory') {
+        const runtime = await getRuntime(id)
+        sendJson(res, 200, projectTrajectory(runtime.session))
         return
       }
       if (req.method === 'GET' && suffix === '/events') {

@@ -187,6 +187,17 @@ export class SessionLog {
     return undefined
   }
 
+  /** 最近一个"系统提示词"节点的 seq（系统提示词变化时原地替换，避免保留旧版本）。 */
+  lastSystemNode(): number | undefined {
+    for (let index = this.nodes.length - 1; index >= 0; index -= 1) {
+      const seq = this.nodes[index]
+      if (seq === undefined) continue
+      const event = this.log[seq]
+      if (event?.type === 'system/message') return seq
+    }
+    return undefined
+  }
+
   /** 把一条消息事件投影成模型消息；不产出消息时返回 null。 */
   deriveEventMessage(event: SessionEvent): Message | null {
     switch (event.type) {

@@ -164,6 +164,7 @@ export class SessionRuntime {
         drainNotices: () => this.drainNotices(),
         signal: controller.signal,
         hooks: options.hooks ?? {},
+        requestMeta: { provider: this.app.config.provider, model: this.app.config.model },
         ...(options.taskSource === undefined ? {} : { taskSource: options.taskSource }),
       })
       // 每轮结束增量索引，避免"刚说过就搜不到"。

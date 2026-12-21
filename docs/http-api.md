@@ -30,6 +30,8 @@ porterai serve --host 0.0.0.0 --token "long-random-token"
 - 能力面板（工具/技能/插件/MCP/参数）
 - 深色 / 浅色主题（右上角切换；选择保存在 localStorage）
 - 模型思考过程（`reasoning_content`，模型支持时；流式显示并保留在会话事件里）
+- 「对话 / 轨迹」页签：只读轨迹展示系统提示词快照、工具定义、上下文注入/替换、思考、工具调用和压缩；
+  默认不重复完整提示词，系统/工具变化时显示更新记录与差异
 - 运行设置面板（编辑 API key、工作区、provider/模型/端点、沙箱、审批；保存后重建并刷新）
 - 运行状态与 token 用量
 
@@ -62,6 +64,7 @@ Authorization: Bearer <token>
 | GET | `/api/sessions?all=1` | 会话列表（`all=1` 含子代理） |
 | POST | `/api/sessions` | 新建会话 |
 | GET | `/api/sessions/:id` | 投影视图（渲染唯一数据源） |
+| GET | `/api/sessions/:id/trajectory` | 只读轨迹（system prompt 版本、上下文、工具调用与思考） |
 | GET | `/api/sessions/:id/events?limit=500` | 最近事件（脱敏） |
 | GET | `/api/sessions/:id/stream` | SSE |
 | POST | `/api/sessions/:id/messages` | `{ "text": "..." }` → 202 |

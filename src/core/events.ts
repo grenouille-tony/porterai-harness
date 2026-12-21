@@ -12,7 +12,7 @@
  * 但让 UI 与审计能看到"计划是什么、谁批准了什么、什么时候压过上下文"。
  */
 
-import type { ToolCall, TokenUsage } from './types.js'
+import type { ToolCall, ToolSpec, TokenUsage } from './types.js'
 
 export type TurnEndReason =
   | { kind: 'completed' }
@@ -57,12 +57,31 @@ export interface ApprovalSummary {
   code: string
 }
 
+/** 系统提示词版本中的单个分段，供轨迹展示与更新对比。 */
+export interface PromptSectionSnapshot {
+  name: string
+  order: number
+  chars: number
+  text: string
+}
+
+/** 一次模型请求的非消息输入：模型标识与完整工具定义。 */
+export interface RequestHeaderSnapshot {
+  provider: string
+  model: string
+  tools: ToolSpec[]
+}
+
 export interface SessionEventMap {
   'turn/start': { turn: number }
   'turn/end': { turn: number; reason: TurnEndReason }
   'step/start': { turn: number; step: number }
   'step/end': { turn: number; step: number }
-  'system/message': { text: string }
+  'system/message': {
+    text: string
+    /** 新会话记录分段快照；旧会话可能只有整段 text。 */
+    sections?: PromptSectionSnapshot[]
+  }
   'user/message': { text: string; source: MessageSource }
   'assistant/message': {
     text: string
@@ -71,6 +90,10 @@ export interface SessionEventMap {
     toolCalls: ToolCall[]
     usage?: TokenUsage
     model?: string
+  }
+  'request/header': {
+    header: RequestHeaderSnapshot
+    reason: 'initial' | 'change'
   }
   'tool/call': { turn: number; step: number; callId: string; name: string; args: string }
   'tool/result': {
@@ -150,6 +173,8 @@ export function describeEvent(event: SessionEvent): string {
       const calls = event.data.toolCalls.length
       return `assistant · ${preview(event.data.text, 40)}${calls > 0 ? ` [+${calls} tool call]` : ''}`
     }
+    case 'request/header':
+      return `request/header · ${event.data.header.provider}:${event.data.header.model} · ${event.data.header.tools.length} tools · ${event.data.reason}`
     case 'tool/call':
       return `→ ${event.data.name} ${preview(event.data.args, 40)}`
     case 'tool/result': {

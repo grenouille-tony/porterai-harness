@@ -66,6 +66,11 @@
 
         <div class="banner hidden" id="banner"></div>
 
+        <div class="view-tabs" role="tablist" aria-label="会话视图">
+          <button class="view-tab active" id="tab-chat" type="button" role="tab" aria-selected="true" data-tab="chat">对话</button>
+          <button class="view-tab" id="tab-trajectory" type="button" role="tab" aria-selected="false" data-tab="trajectory">轨迹</button>
+        </div>
+
         <section class="transcript" id="transcript" aria-live="polite">
           <div class="empty" id="empty">
             <div class="empty-mark">
@@ -93,6 +98,9 @@
             <div class="markdown" id="live-text"></div>
             <span class="caret" aria-hidden="true"></span>
           </div>
+        </section>
+        <section class="transcript trajectory-transcript hidden" id="trajectory-view" aria-label="会话轨迹">
+          <div class="trajectory-items" id="trajectory-items"></div>
         </section>
 
         <footer class="composer-wrap">
@@ -156,6 +164,20 @@
         <div class="dialog-actions">
           <button class="ghost" id="settings-close" type="button">取消</button>
           <button class="primary" id="settings-save" type="button">保存并应用</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="dialog wide prompt-dialog" id="prompt-dialog">
+      <div class="dialog-body">
+        <div class="dialog-kicker">模型输入快照</div>
+        <h2 id="prompt-dialog-title">系统提示词</h2>
+        <div class="prompt-dialog-meta" id="prompt-dialog-meta"></div>
+        <div class="prompt-tabs" id="prompt-tabs" role="tablist"></div>
+        <div class="prompt-dialog-content" id="prompt-dialog-content"></div>
+        <div class="dialog-actions">
+          <button class="ghost" id="prompt-copy" type="button">复制当前内容</button>
+          <button class="ghost" id="prompt-close" type="button">关闭</button>
         </div>
       </div>
     </dialog>

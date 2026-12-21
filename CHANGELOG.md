@@ -16,6 +16,10 @@
 - 系统提示词：增加按可见工具动态注入的 `tool:fs`、`tool:shell`、`tool:web`、`tool:background`、
   `tool:subagent`、`tool:workflow` 指导段落（文件工具选择、命令失败/超时、网页不可信内容与引用、
   后台任务收集、子代理/工作流协作），并保留原有精简 `policy` 与稳定环境段。
+- 轨迹视图：新增只读 `projectTrajectory` 与 `/api/sessions/:id/trajectory`，Web UI 增加「对话 / 轨迹」
+  页签、系统提示词/工具定义快照、更新差异面板、上下文 current/replaced 状态、思考与工具时间线。
+  `system/message` 记录 sections 快照；系统提示词变化改为 `replace` 旧节点，`request/header` 记录
+  provider/model 与完整工具定义，供工具变化的 diff 和后续请求审计复用。
 
 ### Fixed
 

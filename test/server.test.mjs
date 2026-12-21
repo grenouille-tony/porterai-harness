@@ -45,6 +45,11 @@ test('server：健康检查 / 配置 / 会话 / 运行 / 投影', async () => {
     const view = await waitEnded(base, created.id)
     assert.equal(view.status.endedWith, 'completed')
     assert.ok(view.items.some((item) => item.kind === 'message' && item.role === 'assistant'))
+    const trajectoryResponse = await fetch(`${base}/api/sessions/${created.id}/trajectory`)
+    assert.equal(trajectoryResponse.status, 200)
+    const trajectory = await trajectoryResponse.json()
+    assert.ok(trajectory.items.some((item) => item.kind === 'prompt' && item.change === 'initial'))
+    assert.ok(trajectory.items.some((item) => item.kind === 'assistant'))
 
     const list = await (await fetch(`${base}/api/sessions`)).json()
     assert.equal(list.sessions.length, 1)

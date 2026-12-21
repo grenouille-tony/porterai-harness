@@ -13,6 +13,7 @@ export { SessionStore, SessionFile, readSessionFile, createSessionId, SESSION_FO
 export type { SessionEvent, SessionEventType, TurnEndReason, TodoItem } from './core/events.js'
 export { describeEvent } from './core/events.js'
 export { project, type ViewModel, type ViewItem } from './core/projection.js'
+export { projectTrajectory, type TrajectoryView, type TrajectoryItem } from './core/trajectory.js'
 export { runTurn, type LoopOptions, type TurnResult } from './core/loop.js'
 export { ToolPipeline, TOOL_ERRORS } from './core/pipeline.js'
 export { compactIfNeeded, templateSummarizer } from './core/compaction.js'

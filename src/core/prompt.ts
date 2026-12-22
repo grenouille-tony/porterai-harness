@@ -201,12 +201,12 @@ function fileToolGuidance(ctx: PromptContext): string {
   if (!hasTool(ctx, ...fsTools)) return ''
   const lines = ['文件操作：']
   if (hasTool(ctx, 'read_file')) {
-    lines.push('- 修改已有文件前先用 read_file 读取当前内容；大文件用 offset/limit 分段读，不要凭记忆或旧输出改文件。')
+    lines.push('- 修改已有文件前先用 read_file 读取当前内容；read_file 返回带行号的文本，大文件按 offset/limit 分段读，不要凭记忆或旧输出改文件。')
   }
   if (hasTool(ctx, 'edit_file') && hasTool(ctx, 'write_file')) {
-    lines.push('- 小范围、精确改动优先 edit_file（old_string 必须与当前内容完全一致且唯一）；新建文件或整文件重写才用 write_file。')
+    lines.push('- 小范围、精确改动优先 edit_file（old_string 必须与当前内容完全一致且唯一，不要带 read_file 的行号前缀）；多处修改用 edits 数组一次提交；新建文件或整文件重写才用 write_file。')
   } else if (hasTool(ctx, 'edit_file')) {
-    lines.push('- 精确字符串替换用 edit_file；old_string 必须与当前内容完全一致且默认唯一。')
+    lines.push('- 精确字符串替换用 edit_file；old_string 必须与当前内容完全一致且默认唯一，不要带 read_file 的行号前缀；多处修改用 edits 数组一次提交。')
   } else if (hasTool(ctx, 'write_file')) {
     lines.push('- 用 write_file 创建或整文件覆盖；覆盖前先读当前内容。')
   }

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { validateArgs } from '../dist/core/schema.js'
+import { editFileTool } from '../dist/tools/fs.js'
 
 const spec = {
   type: 'object',
@@ -33,4 +34,14 @@ test('schema：整数与非整数区分', () => {
 
 test('schema：未知类型不误杀（宁可放过）', () => {
   assert.deepEqual(validateArgs({ type: 'object', properties: { x: { type: 'unknown-type' } } }, { x: 123 }), [])
+})
+
+test('schema：edit_file 的批量 edits 参数可以通过模型参数校验', () => {
+  assert.deepEqual(validateArgs(editFileTool.parameters, {
+    path: 'a.txt',
+    edits: [
+      { old_string: 'a', new_string: 'b' },
+      { old_string: 'c', new_string: 'd' },
+    ],
+  }), [])
 })

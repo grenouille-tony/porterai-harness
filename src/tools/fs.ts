@@ -16,7 +16,10 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { ToolFailure, booleanArg, numberArg, stringArg, type ToolDefinition, type ToolContext } from './types.js'
 import { globToRegExp, toPosix, walkFiles } from './paths.js'
 
-const MAX_READ_BYTES = 5 * 1024 * 1024
+const MAX_FILE_BYTES = 5 * 1024 * 1024
+const MAX_READ_LINES = 2_000
+const MAX_READ_BYTES = 50 * 1024
+const MAX_READ_LINE_LENGTH = 2_000
 
 async function statSafe(path: string): Promise<{ exists: boolean; mtimeMs: number; size: number; isFile: boolean }> {
   try {
@@ -35,12 +38,16 @@ function looksBinary(buffer: Buffer): boolean {
   return false
 }
 
-function lineStarts(text: string): number[] {
-  const starts = [0]
-  for (let index = 0; index < text.length; index += 1) {
-    if (text[index] === '\n') starts.push(index + 1)
-  }
-  return starts
+function textLines(text: string): string[] {
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return lines
+}
+
+function clipReadLine(line: string): string {
+  return line.length > MAX_READ_LINE_LENGTH
+    ? `${line.slice(0, MAX_READ_LINE_LENGTH)}…（此行过长，已截断）`
+    : line
 }
 
 /* ────────────────────────────── read_file ────────────────────────────── */
@@ -48,15 +55,16 @@ function lineStarts(text: string): number[] {
 export const readFileTool: ToolDefinition = {
   name: 'read_file',
   description:
-    '读取工作目录下的文本文件。可指定 1-based 的起始行与行数（默认前 2000 行）。' +
-    '读取成功会记录一次"已观测"，这是之后修改该文件的前提；读取不存在的路径也会记录"确认不存在"，从而允许随后创建它。',
+    '读取工作目录下的文本文件。返回带行号的文本，单次默认最多 2000 行或 50KB，超长行会截断；' +
+    '大文件用 offset/limit 分段读。读取成功会记录一次"已观测"，这是之后修改该文件的前提；' +
+    '读取不存在的路径也会记录"确认不存在"，从而允许随后创建它。',
   category: 'fs',
   parameters: {
     type: 'object',
     properties: {
       path: { type: 'string', description: '相对于工作目录的文件路径' },
       offset: { type: 'integer', description: '起始行号（1-based，默认 1）', minimum: 1 },
-      limit: { type: 'integer', description: '读取的最大行数（默认 2000，最多 5000）', minimum: 1, maximum: 5000 },
+      limit: { type: 'integer', description: '读取的最大行数（默认 2000，最多 2000）', minimum: 1, maximum: MAX_READ_LINES },
     },
     required: ['path'],
     additionalProperties: false,
@@ -76,10 +84,10 @@ export const readFileTool: ToolDefinition = {
       )
     }
     if (!info.isFile) throw new ToolFailure('EISDIR', `read_file: ${path} 是目录，请用 list_dir 或 glob。`, 'IsDirectoryError')
-    if (info.size > MAX_READ_BYTES) {
+    if (info.size > MAX_FILE_BYTES) {
       throw new ToolFailure(
         'FILE_TOO_LARGE',
-        `read_file: ${path} 有 ${info.size} 字节，超过 ${MAX_READ_BYTES} 字节上限。请用 grep 定位，或分段读取。`,
+        `read_file: ${path} 有 ${info.size} 字节，超过 ${MAX_FILE_BYTES} 字节上限。请用 grep 定位，或分段读取。`,
         'FileTooLargeError',
       )
     }
@@ -91,22 +99,35 @@ export const readFileTool: ToolDefinition = {
     ctx.observations.record({ path: abs, exists: true, mtimeMs: info.mtimeMs, size: info.size })
 
     const offset = Math.max(1, args.offset === undefined ? 1 : numberArg(args, 'offset'))
-    const limit = Math.min(5000, Math.max(1, args.limit === undefined ? 2000 : numberArg(args, 'limit')))
-    const starts = lineStarts(text)
-    const totalLines = starts.length
+    const limit = Math.min(MAX_READ_LINES, Math.max(1, args.limit === undefined ? MAX_READ_LINES : numberArg(args, 'limit')))
+    const lines = textLines(text)
+    const totalLines = lines.length
+    if (totalLines === 0) return `（${path} 是空文件，共 0 行）`
     if (offset > totalLines) {
       return `（${path} 共 ${totalLines} 行，起始行 ${offset} 超出范围）`
     }
-    const startChar = starts[offset - 1] ?? 0
-    const endLine = Math.min(totalLines, offset + limit - 1)
-    const endChar = endLine < totalLines ? (starts[endLine] ?? text.length) : text.length
-    const slice = text.slice(startChar, endChar)
-    if (offset === 1 && limit >= totalLines) return slice
-    return (
-      `（${path} 第 ${offset}–${endLine} 行 / 共 ${totalLines} 行）\n` +
-      slice +
-      (endLine < totalLines ? `\n…（还有 ${totalLines - endLine} 行；用 offset=${endLine + 1} 继续读）` : '')
-    )
+
+    const rendered: string[] = []
+    let outputBytes = 0
+    let cappedByBytes = false
+    const lastCandidate = Math.min(totalLines, offset - 1 + limit)
+    for (let lineIndex = offset - 1; lineIndex < lastCandidate; lineIndex += 1) {
+      const renderedLine = `${lineIndex + 1}: ${clipReadLine(lines[lineIndex] ?? '')}`
+      const lineBytes = Buffer.byteLength(renderedLine, 'utf8') + (rendered.length > 0 ? 1 : 0)
+      if (outputBytes + lineBytes > MAX_READ_BYTES) {
+        cappedByBytes = true
+        break
+      }
+      rendered.push(renderedLine)
+      outputBytes += lineBytes
+    }
+    const endLine = rendered.length > 0 ? offset + rendered.length - 1 : offset - 1
+    const footer = cappedByBytes
+      ? `（输出已截断：显示第 ${offset}–${endLine} 行；用 offset=${endLine + 1} 继续）`
+      : endLine < totalLines
+        ? `（显示第 ${offset}–${endLine} 行 / 共 ${totalLines} 行；用 offset=${endLine + 1} 继续）`
+        : `（文件结束，共 ${totalLines} 行）`
+    return `${rendered.join('\n')}\n\n${footer}`
   },
 }
 
@@ -131,7 +152,8 @@ async function atomicWrite(abs: string, content: string): Promise<void> {
 export const writeFileTool: ToolDefinition = {
   name: 'write_file',
   description:
-    '创建或覆盖文件。必须先 read_file 过该路径（不存在的路径读一次也算确认不存在），否则会被拒绝。' +
+    '创建或完整覆盖一个文件。仅用于新文件或整文件重写；对已有文件的局部修改优先用 edit_file。' +
+    '必须先 read_file 过该路径（不存在的路径读一次也算确认不存在），否则会被拒绝。' +
     '写入是原子的（临时文件 + rename），不会留下半个文件。',
   category: 'fs',
   mutating: true,
@@ -150,6 +172,9 @@ export const writeFileTool: ToolDefinition = {
     const content = String(args.content ?? '')
     const abs = resolve(ctx.cwd, path)
     const before = await statSafe(abs)
+    if (before.exists && !before.isFile) {
+      throw new ToolFailure('EISDIR', `write_file: ${path} 是目录，不能覆盖。`, 'IsDirectoryError')
+    }
     const verdict = ctx.observations.check(abs, before)
     if (!verdict.ok) throw new ToolFailure(verdict.code, verdict.reason, 'FsObservationError')
 
@@ -162,31 +187,192 @@ export const writeFileTool: ToolDefinition = {
 
 /* ────────────────────────────── edit_file ───────────────────────────── */
 
+interface FileEditRequest {
+  oldString: string
+  newString: string
+  replaceAll: boolean
+}
+
+interface FileEditMatch {
+  start: number
+  end: number
+  newText: string
+  editIndex: number
+}
+
+function parseFileEdits(args: Record<string, unknown>): FileEditRequest[] {
+  const hasSingleEdit = args.old_string !== undefined || args.new_string !== undefined
+  if (args.edits !== undefined) {
+    if (hasSingleEdit || args.replace_all === true) {
+      throw new ToolFailure(
+        'INVALID_ARGS',
+        'edit_file: edits 不能和 old_string / new_string / replace_all 同时使用',
+        'InvalidArgsError',
+      )
+    }
+    if (!Array.isArray(args.edits) || args.edits.length === 0) {
+      throw new ToolFailure('INVALID_ARGS', 'edit_file: edits 必须是非空数组', 'InvalidArgsError')
+    }
+    return args.edits.map((raw, index) => {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+        throw new ToolFailure('INVALID_ARGS', `edit_file: edits[${index}] 必须是对象`, 'InvalidArgsError')
+      }
+      const entry = raw as Record<string, unknown>
+      if (typeof entry.old_string !== 'string' || entry.old_string === '') {
+        throw new ToolFailure('INVALID_ARGS', `edit_file: edits[${index}].old_string 必须是非空字符串`, 'InvalidArgsError')
+      }
+      if (typeof entry.new_string !== 'string') {
+        throw new ToolFailure('INVALID_ARGS', `edit_file: edits[${index}].new_string 必须是字符串`, 'InvalidArgsError')
+      }
+      return { oldString: entry.old_string, newString: entry.new_string, replaceAll: false }
+    })
+  }
+  if (typeof args.old_string !== 'string' || args.old_string === '') {
+    throw new ToolFailure('INVALID_ARGS', 'edit_file: old_string 必须是非空字符串', 'InvalidArgsError')
+  }
+  if (typeof args.new_string !== 'string') {
+    throw new ToolFailure('INVALID_ARGS', 'edit_file: new_string 必须是字符串', 'InvalidArgsError')
+  }
+  return [{
+    oldString: args.old_string,
+    newString: args.new_string,
+    replaceAll: booleanArg(args, 'replace_all', false),
+  }]
+}
+
+function allOccurrences(haystack: string, needle: string): number[] {
+  if (needle === '') return []
+  const result: number[] = []
+  let position = 0
+  while (position <= haystack.length - needle.length) {
+    const found = haystack.indexOf(needle, position)
+    if (found === -1) break
+    result.push(found)
+    position = found + needle.length
+  }
+  return result
+}
+
+function resolveEditText(
+  original: string,
+  request: FileEditRequest,
+): { oldText: string; newText: string; starts: number[] } {
+  let oldText = request.oldString
+  let newText = request.newString
+  let starts = allOccurrences(original, oldText)
+  if (starts.length === 0) {
+    if (original.includes('\r\n') && !oldText.includes('\r')) {
+      const crlfOld = oldText.replace(/\n/g, '\r\n')
+      const crlfStarts = allOccurrences(original, crlfOld)
+      if (crlfStarts.length > 0) {
+        oldText = crlfOld
+        newText = newText.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n')
+        starts = crlfStarts
+      }
+    } else if (!original.includes('\r\n') && oldText.includes('\r\n')) {
+      const lfOld = oldText.replace(/\r\n/g, '\n')
+      const lfStarts = allOccurrences(original, lfOld)
+      if (lfStarts.length > 0) {
+        oldText = lfOld
+        newText = newText.replace(/\r\n/g, '\n')
+        starts = lfStarts
+      }
+    }
+  }
+  return { oldText, newText, starts }
+}
+
+function lineNumberAt(text: string, index: number): number {
+  let line = 1
+  for (let position = 0; position < index; position += 1) {
+    if (text.charCodeAt(position) === 10) line += 1
+  }
+  return line
+}
+
+function applyFileEdits(original: string, path: string, requests: readonly FileEditRequest[]): {
+  updated: string
+  matches: FileEditMatch[]
+} {
+  const matches: FileEditMatch[] = []
+  for (const [editIndex, request] of requests.entries()) {
+    const prefix = requests.length > 1 ? `第 ${editIndex + 1} 个 ` : ''
+    const { oldText, newText, starts } = resolveEditText(original, request)
+    if (starts.length === 0) {
+      throw new ToolFailure(
+        'EDIT_NOT_FOUND',
+        `edit_file: 在 ${path} 里找不到${prefix}old_string。请重新 read_file，确保复制的是原始文本（不要带行号）并包含完整缩进与换行。`,
+        'EditConflictError',
+      )
+    }
+    if (!request.replaceAll && starts.length > 1) {
+      throw new ToolFailure(
+        'EDIT_NOT_UNIQUE',
+        `edit_file: ${prefix}old_string 在 ${path} 里出现 ${starts.length} 次。请提供更长的唯一片段，或使用单次 replace_all 或拆分 edits。`,
+        'EditConflictError',
+      )
+    }
+    for (const start of starts) {
+      matches.push({ start, end: start + oldText.length, newText, editIndex })
+    }
+  }
+
+  matches.sort((left, right) => left.start - right.start || left.end - right.end)
+  for (let index = 1; index < matches.length; index += 1) {
+    const previous = matches[index - 1]
+    const current = matches[index]
+    if (previous !== undefined && current !== undefined && current.start < previous.end) {
+      throw new ToolFailure(
+        'EDIT_OVERLAP',
+        `edit_file: ${path} 的 edits 存在重叠（第 ${String(previous.editIndex + 1)} 项与第 ${String(current.editIndex + 1)} 项）。请合并重叠区域或缩短 old_string。`,
+        'EditConflictError',
+      )
+    }
+  }
+
+  let updated = original
+  for (const match of [...matches].sort((left, right) => right.start - left.start)) {
+    updated = updated.slice(0, match.start) + match.newText + updated.slice(match.end)
+  }
+  return { updated, matches }
+}
+
 export const editFileTool: ToolDefinition = {
   name: 'edit_file',
   description:
-    '在文件里做精确字符串替换。old_string 必须与文件内容完全一致（含缩进），且默认必须唯一；' +
-    'replace_all=true 时替换所有出现。改之前必须先 read_file（否则 FS_NOT_OBSERVED）。',
+    '对已有文件做精确字符串替换。推荐用 edits 数组一次提交多个互不重叠的位置，所有替换都基于原文件；' +
+    '也兼容单个 old_string/new_string。old_string 必须与文件原始文本完全一致（含缩进、换行，不要带 read_file 的行号前缀），' +
+    '且默认必须唯一；单个替换时 replace_all=true 可替换所有出现。改之前必须先 read_file（否则 FS_NOT_OBSERVED）。',
   category: 'fs',
   mutating: true,
   parameters: {
     type: 'object',
     properties: {
       path: { type: 'string', description: '相对于工作目录的文件路径' },
-      old_string: { type: 'string', description: '要被替换的原文（必须精确匹配）' },
+      old_string: { type: 'string', description: '单个替换时要被替换的原文（必须精确匹配，不要带行号前缀）' },
       new_string: { type: 'string', description: '替换后的新文本（可为空字符串，表示删除）' },
       replace_all: { type: 'boolean', description: '是否替换所有出现（默认 false）' },
+      edits: {
+        type: 'array',
+        description: '一次提交多个精确替换；每项 old_string 必须唯一且互不重叠，全部基于原始文件匹配',
+        items: {
+          type: 'object',
+          properties: {
+            old_string: { type: 'string', description: '要被替换的原文（必须唯一，不要带行号前缀）' },
+            new_string: { type: 'string', description: '替换后的新文本' },
+          },
+          required: ['old_string', 'new_string'],
+          additionalProperties: false,
+        },
+      },
     },
-    required: ['path', 'old_string', 'new_string'],
+    required: ['path'],
     additionalProperties: false,
   },
   paths: (args) => (typeof args.path === 'string' ? [args.path] : []),
   async execute(args, ctx) {
     const path = stringArg(args, 'path')
-    const oldString = String(args.old_string ?? '')
-    const newString = String(args.new_string ?? '')
-    const replaceAll = booleanArg(args, 'replace_all', false)
-    if (oldString === '') throw new ToolFailure('INVALID_ARGS', 'old_string 不能为空', 'InvalidArgsError')
+    const requests = parseFileEdits(args)
 
     const abs = resolve(ctx.cwd, path)
     const before = await statSafe(abs)
@@ -198,28 +384,13 @@ export const editFileTool: ToolDefinition = {
     if (!verdict.ok) throw new ToolFailure(verdict.code, verdict.reason, 'FsObservationError')
 
     const original = await readFile(abs, 'utf8')
-    const occurrences = original.split(oldString).length - 1
-    if (occurrences === 0) {
-      throw new ToolFailure(
-        'EDIT_NOT_FOUND',
-        `edit_file: 在 ${path} 里找不到 old_string。请重新 read_file，确保包含完整缩进与换行后重试。`,
-        'EditConflictError',
-      )
-    }
-    if (occurrences > 1 && !replaceAll) {
-      throw new ToolFailure(
-        'EDIT_NOT_UNIQUE',
-        `edit_file: old_string 在 ${path} 里出现 ${occurrences} 次。请提供更长的唯一片段，或设置 replace_all=true。`,
-        'EditConflictError',
-      )
-    }
-    const updated = replaceAll
-      ? original.split(oldString).join(newString)
-      : original.replace(oldString, () => newString)
+    const { updated, matches } = applyFileEdits(original, path, requests)
     await atomicWrite(abs, updated)
     const after = await statSafe(abs)
     ctx.observations.record({ path: abs, exists: true, mtimeMs: after.mtimeMs, size: after.size })
-    return `已修改 ${path}（替换 ${replaceAll ? occurrences : 1} 处，${Buffer.byteLength(updated, 'utf8')} 字节）`
+    const lineNumbers = [...new Set(matches.map((match) => lineNumberAt(original, match.start)))].sort((a, b) => a - b)
+    const location = lineNumbers.length > 0 ? `，第 ${lineNumbers.join('、')} 行` : ''
+    return `已修改 ${path}（替换 ${matches.length} 处${location}，${Buffer.byteLength(updated, 'utf8')} 字节）`
   },
 }
 

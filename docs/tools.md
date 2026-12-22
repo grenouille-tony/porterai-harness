@@ -18,7 +18,7 @@
 | `FS_NOT_OBSERVED` | 写前没读过该路径 |
 | `FS_STALE_VERSION` | 读之后文件又变了 |
 | `ENOENT` / `EISDIR` / `BINARY_FILE` | 文件不存在/是目录/二进制 |
-| `EDIT_NOT_FOUND` / `EDIT_NOT_UNIQUE` | 精确替换找不到/不唯一 |
+| `EDIT_NOT_FOUND` / `EDIT_NOT_UNIQUE` / `EDIT_OVERLAP` | 精确替换找不到/不唯一/多个修改重叠 |
 | `DENIED_BY_POLICY` / `PROTECTED_PATH` | 策略或受保护目录拒绝 |
 | `APPROVAL_REQUIRED` / `APPROVAL_UNAVAILABLE` / `APPROVAL_REJECTED` | 审批相关 |
 | `TOOL_TIMEOUT` / `TOOL_ABORTED` / `TOOL_FAILED` | 执行阶段 |
@@ -32,7 +32,8 @@
 { "path": "src/main.ts", "offset": 1, "limit": 2000 }
 ```
 
-- `offset` 1-based，`limit` 最多 5000 行；
+- `offset` 1-based，`limit` 最多 2000 行；默认返回 2000 行以内且最多约 50KB；
+- 输出带行号；超长行会截断，并给出继续读取的 `offset`；
 - 成功记录"已观测"（mtime + size）；
 - 读不存在的路径会记录"确认不存在"并返回 `ENOENT`，随后可直接 `write_file`；
 - 二进制/超大文件（>5MB）拒绝。
@@ -44,6 +45,7 @@
 ```
 
 - **必须先 `read_file`**（读不存在的路径也算），否则 `FS_NOT_OBSERVED`；
+- 仅用于新建文件或整文件重写；局部修改用 `edit_file`；
 - 原子写：临时文件 + rename；
 - 自动创建父目录；
 - 记录新的观测，便于后续 `edit_file`。
@@ -54,8 +56,21 @@
 { "path": "src/a.ts", "old_string": "foo", "new_string": "bar", "replace_all": false }
 ```
 
-- `old_string` 必须精确匹配（含缩进、换行）；
-- 默认必须唯一；不唯一用 `replace_all` 或提供更长片段；
+- 支持一次提交多个互不重叠的替换：
+
+  ```json
+  {
+    "path": "src/a.ts",
+    "edits": [
+      { "old_string": "foo", "new_string": "bar" },
+      { "old_string": "old", "new_string": "new" }
+    ]
+  }
+  ```
+
+- `old_string` 必须精确匹配（含缩进、换行），且不要带 `read_file` 输出的行号前缀；
+- 单个替换默认必须唯一；不唯一用 `replace_all` 或提供更长片段；多个替换之间不能重叠；
+- 多个 `edits` 都基于原始文件匹配，任一失败不会写入文件；
 - 改前必须读过，且文件不能已变化。
 
 ### `list_dir`

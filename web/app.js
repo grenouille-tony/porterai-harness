@@ -243,7 +243,6 @@ async function loadPendingApprovals() {
   try {
     const data = await api('/api/approvals')
     for (const request of data.approvals ?? []) {
-      if (request.sessionId !== state.sessionId) continue
       enqueueApproval(request)
     }
   } catch {
@@ -1429,6 +1428,9 @@ function showNextApproval() {
   el('approval-tool').textContent = next.tool
   el('approval-reason').textContent = next.reason
   el('approval-args').textContent = next.argsPreview
+  el('approval-session').textContent = next.sessionId === state.sessionId
+    ? ''
+    : `来源会话：${next.sessionId}`
   const dialog = el('approval-dialog')
   if (!dialog.open) dialog.showModal()
 }

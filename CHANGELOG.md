@@ -23,6 +23,9 @@
 - 请求检查：新增每次模型调用的 `request` 边界事件与 `/api/sessions/:id/requests/:requestId`，
   按请求前缀重放当时的 system/messages/tools/采样配置；轨迹中每步可打开「模型输入 / HTTP 请求体 /
   原始 JSON」，HTTP body 与 OpenAI 适配器共用同一序列化函数，且不包含 API key。
+- 沙箱审批：工作区外读取/写入以及 read-only 下的写操作和命令，从直接硬拒绝改为前端授权确认；
+  命令里显式写出的外部路径/`..` 遍历也会转审批；批准只对当前调用生效一次，不改变会话 sandbox。
+  `.git`/`.porterai` 保护、危险命令和密钥硬拒绝仍然优先于待处理的越界审批；子代理审批也会广播到 Web 页面。
 
 ### Fixed
 

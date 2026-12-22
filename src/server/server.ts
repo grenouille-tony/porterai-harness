@@ -92,10 +92,11 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
 
   function bindApproval(target: PorterAI): void {
     target.approvalBroker.setChannel((request) => {
-      broadcast(request.sessionId, 'approval', request)
+      // 子代理的审批也要能让当前 Web 页面看到，不能只广播给子会话自己的 SSE。
+      broadcastAll('approval', request)
     })
     target.approvalBroker.onSettled = (request, decision) => {
-      broadcast(request.sessionId, 'approval-settled', {
+      broadcastAll('approval-settled', {
         approvalId: request.id,
         approved: decision.approved,
         by: decision.by,

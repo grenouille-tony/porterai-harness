@@ -91,21 +91,11 @@ export function checkPath(mode: SandboxMode, cwd: string, path: string, write: b
       code: 'SANDBOX_DENIED',
       reason:
         `路径 ${path} 在工作目录之外（或通过符号链接指向目录之外）。当前沙箱模式 ${mode} 只允许访问 ${root}。` +
-        '请改用工作目录内的路径；确实需要越界时，由部署者切换 sandbox 模式或申请授权。',
+        '访问工作区外路径需要一次性授权。',
     }
   }
 
   if (write) {
-    if (mode === 'read-only') {
-      return {
-        ok: false,
-        abs,
-        code: 'SANDBOX_DENIED',
-        reason:
-          `当前沙箱模式是 read-only，不能写 ${path}。` +
-          '请改用只读操作；需要写入时由部署者把 sandbox 改成 workspace-write。',
-      }
-    }
     const rel = relative(root, realTarget)
     const top = rel.split(/[\\/]/)[0]
     if (top !== undefined && (WRITE_PROTECTED as readonly string[]).includes(top)) {
@@ -116,6 +106,15 @@ export function checkPath(mode: SandboxMode, cwd: string, path: string, write: b
         reason:
           `${path} 位于受保护目录 ${top}/ 下，PorterAI 不允许模型写入该目录（仓库历史与会话日志必须可信）。` +
           '请写到工作目录的其他位置。',
+      }
+    }
+    if (mode === 'read-only') {
+      return {
+        ok: false,
+        abs,
+        code: 'SANDBOX_DENIED',
+        reason:
+          `当前沙箱模式是 read-only，不能写 ${path}。写入需要一次性授权。`,
       }
     }
   }

@@ -14,6 +14,7 @@ import { checkPath, type SandboxMode } from './sandbox.js'
 import { spillText } from './spill.js'
 import {
   TOOL_ERRORS,
+  type PreDecision,
   type PostHook,
   type PreHook,
 } from '../core/pipeline.js'
@@ -21,28 +22,80 @@ import type { ApprovalMode } from '../core/config.js'
 
 export function sandboxPolicy(mode: SandboxMode, cwd: string): PreHook {
   return async (exec, next) => {
+    let pending: PreDecision | undefined
+    const ask = (reason: string): PreDecision => ({
+      kind: 'ask',
+      code: TOOL_ERRORS.APPROVAL_REQUIRED,
+      reason: `${reason} 批准后仅对当前这一次调用有效，不会修改会话沙箱。`,
+    })
     // 命令类工具没有静态路径可检查，但它们整体被视为"写入"（read-only 下拒绝）。
     if (mode === 'read-only' && exec.tool.mutating === true && (exec.tool.paths?.(exec.args) ?? []).length === 0) {
-      return {
-        kind: 'deny',
-        code: TOOL_ERRORS.DENIED_BY_POLICY,
-        reason:
-          `当前沙箱模式是 read-only，工具 ${exec.tool.name} 会修改外部状态，已被拒绝。` +
-          '请改用只读操作；需要执行时由部署者把 sandbox 改成 workspace-write。',
-      }
+      pending = ask(
+        `当前沙箱模式是 read-only，工具 ${exec.tool.name} 会修改工作区或外部状态。执行它需要一次性授权。`,
+      )
     }
-    for (const path of exec.tool.paths?.(exec.args) ?? []) {
-      const verdict = checkPath(mode, cwd, path, exec.tool.mutating === true)
-      if (!verdict.ok) {
-        return {
-          kind: 'deny',
-          code: verdict.code ?? TOOL_ERRORS.DENIED_BY_POLICY,
-          reason: verdict.reason ?? '路径被沙箱拒绝',
+    if (pending === undefined) {
+      for (const path of exec.tool.paths?.(exec.args) ?? []) {
+        const verdict = checkPath(mode, cwd, path, exec.tool.mutating === true)
+        if (verdict.ok) continue
+        if (verdict.code === 'PROTECTED_PATH') {
+          return {
+            kind: 'deny',
+            code: verdict.code,
+            reason: verdict.reason ?? '路径受保护，不能写入',
+          }
         }
+        pending = ask(verdict.reason ?? `路径被沙箱拒绝：${path}`)
+        break
       }
     }
-    return next()
+    if (pending === undefined && (exec.tool.name === 'run_cmd' || exec.tool.name === 'bg_task')) {
+      const command = String(exec.args.command ?? '')
+      const outside = outsideCommandPath(command, cwd)
+      if (outside !== undefined) {
+        pending = ask(
+          `命令引用了工作区外路径 ${outside}。执行它需要一次性授权。`,
+        )
+      }
+    }
+    // 先让后面的硬拒绝策略（危险命令 / 密钥等）跑完；只有它们没有 deny/ask 时，
+    // 才把沙箱越界交给审批。这样批准一次越界不会绕过命令或密钥硬规则。
+    const decision = await next()
+    if (decision.kind === 'deny') return decision
+    if (pending !== undefined && decision.kind === 'allow') return pending
+    return decision
   }
+}
+
+/**
+ * 保守地找出命令文本里明确写出的工作区外路径。
+ * 不是 shell 解析器：无法覆盖变量拼接/动态构造；只用于把显式越界请求改为审批，
+ * 不替代危险命令规则或操作系统级隔离。
+ */
+function outsideCommandPath(command: string, cwd: string): string | undefined {
+  const candidates = new Set<string>()
+  const patterns = [
+    /\b[A-Za-z]:[\\/][^\s"'`|&;<>()]*/g,
+    /\b\\\\[^\s"'`|&;<>()]+/g,
+    /(?:^|[\s"'=])(\.{1,2}(?:[\\/][^\s"'`|&;<>()]*)?)/g,
+    /(?:^|[\s"'=])(~[\\/]?[^\s"'`|&;<>()]*)/g,
+    /(?:^|[\s"'=])(\/[^\s"'`|&;<>()]*\/[^\s"'`|&;<>()]*)/g,
+  ]
+  for (const pattern of patterns) {
+    for (const match of command.matchAll(pattern)) {
+      let candidate = match[1] ?? match[0]
+      candidate = candidate.replace(/^[\s"'=]+/, '')
+      const withoutPunctuation = candidate.replace(/[.,;:]+$/, '')
+      if (withoutPunctuation !== '') candidate = withoutPunctuation
+      if (candidate !== '' && candidate !== '.') candidates.add(candidate)
+    }
+  }
+  for (const candidate of candidates) {
+    if (candidate.startsWith('~')) return candidate
+    const verdict = checkPath('workspace-write', cwd, candidate, false)
+    if (!verdict.ok && verdict.code === 'SANDBOX_DENIED') return candidate
+  }
+  return undefined
 }
 
 /** 严格模式：所有会改变外部状态的调用都转人工审批。 */

@@ -177,7 +177,7 @@ porterai memory reindex
 
 ### Web 上没有弹窗
 
-- 审批事件只广播给**当前会话**的页面；确认你打开的是发起任务的那个会话；
+- 审批事件会广播给已连接的 Web 页面（子代理的审批也会显示）；确认页面没有断线，且审批没有被 `approval=off` 或超时关闭；
 - 刷新页面后仍可看到 `/api/approvals` 里的待处理项。
 
 ## 安全边界
@@ -190,8 +190,8 @@ porterai memory reindex
 |---|---|
 | `DENIED_BY_POLICY` | 命中硬拒绝规则 |
 | `PROTECTED_PATH` | 试图写 `.git` / `.porterai` |
-| `SANDBOX_DENIED` | 路径越界 |
-| `APPROVAL_UNAVAILABLE` / `APPROVAL_REJECTED` | 审批 |
+| `SANDBOX_DENIED` | 路径越界（`checkPath` 的底层结果；可审批的越界通常会先转成授权弹窗） |
+| `APPROVAL_UNAVAILABLE` / `APPROVAL_REJECTED` | 没有审批通道 / 用户拒绝或超时；沙箱越界也会走这里 |
 | `TOOL_TIMEOUT` | 超时 |
 
 不要用 `--danger` 绕过；先确认命令真的需要。

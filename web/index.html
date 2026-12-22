@@ -182,6 +182,20 @@
       </div>
     </dialog>
 
+    <dialog class="dialog wide prompt-dialog request-dialog" id="request-dialog">
+      <div class="dialog-body">
+        <div class="dialog-kicker">模型请求</div>
+        <h2 id="request-dialog-title">本次请求</h2>
+        <div class="prompt-dialog-meta" id="request-dialog-meta"></div>
+        <div class="prompt-tabs" id="request-tabs" role="tablist"></div>
+        <div class="prompt-dialog-content" id="request-dialog-content"></div>
+        <div class="dialog-actions">
+          <button class="ghost" id="request-copy" type="button">复制当前内容</button>
+          <button class="ghost" id="request-close" type="button">关闭</button>
+        </div>
+      </div>
+    </dialog>
+
     <div class="toasts" id="toasts"></div>
     <script type="module" src="/assets/app.js"></script>
   </body>

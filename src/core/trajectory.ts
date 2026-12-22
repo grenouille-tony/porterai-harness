@@ -27,6 +27,16 @@ export interface TrajectoryPromptItem {
   toolsRecorded: boolean
 }
 
+export interface TrajectoryRequestItem {
+  kind: 'request'
+  seq: number
+  time: number
+  turn: number | null
+  step: number | null
+  requestId: string
+  headerSeq: number
+}
+
 export interface TrajectoryUserItem {
   kind: 'user'
   seq: number
@@ -98,6 +108,7 @@ export interface TrajectoryNoticeItem {
 
 export type TrajectoryItem =
   | TrajectoryPromptItem
+  | TrajectoryRequestItem
   | TrajectoryUserItem
   | TrajectoryContextItem
   | TrajectoryAssistantItem
@@ -203,6 +214,19 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
         currentTools = nextTools
         toolsRecorded = true
         markPrompt(event, 'tools', turn, step)
+        break
+      }
+      case 'request': {
+        flushPrompt()
+        items.push({
+          kind: 'request',
+          seq: event.seq,
+          time: event.time,
+          turn: event.data.turn,
+          step: event.data.step,
+          requestId: event.data.requestId,
+          headerSeq: event.data.headerSeq,
+        })
         break
       }
       case 'user/message': {

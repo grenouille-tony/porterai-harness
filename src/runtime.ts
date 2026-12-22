@@ -164,7 +164,13 @@ export class SessionRuntime {
         drainNotices: () => this.drainNotices(),
         signal: controller.signal,
         hooks: options.hooks ?? {},
-        requestMeta: { provider: this.app.config.provider, model: this.app.config.model },
+        requestMeta: {
+          provider: this.app.config.provider,
+          model: this.app.config.model,
+          temperature: this.app.config.temperature,
+          ...(this.app.config.maxOutputTokens === undefined ? {} : { maxOutputTokens: this.app.config.maxOutputTokens }),
+          streaming: this.app.config.streaming,
+        },
         ...(options.taskSource === undefined ? {} : { taskSource: options.taskSource }),
       })
       // 每轮结束增量索引，避免"刚说过就搜不到"。

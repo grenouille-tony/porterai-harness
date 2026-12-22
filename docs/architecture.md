@@ -77,6 +77,7 @@ CLI / Web 收到 TurnResult
 | 消息 | `system/message`、`user/message`、`assistant/message`、`tool/result` | **是** |
 | 工具 | `tool/call` | 否（执行前记录，供审计/配对） |
 | 请求快照 | `request/header`（provider/model/完整工具定义） | 否（仅首次及变化时记录） |
+| 请求边界 | `request`（requestId、turn/step、headerSeq） | 否（每次模型调用前记录） |
 | 计划 | `todo/updated` | 否 |
 | 审批 | `approval/requested`、`approval/decided` | 否 |
 | 压缩 | `compaction/start`、`compaction/summary`、`compaction/end` | 否 |

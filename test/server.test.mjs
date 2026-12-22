@@ -50,6 +50,18 @@ test('server：健康检查 / 配置 / 会话 / 运行 / 投影', async () => {
     const trajectory = await trajectoryResponse.json()
     assert.ok(trajectory.items.some((item) => item.kind === 'prompt' && item.change === 'initial'))
     assert.ok(trajectory.items.some((item) => item.kind === 'assistant'))
+    const requestItem = trajectory.items.find((item) => item.kind === 'request')
+    assert.ok(requestItem !== undefined)
+    const requestResponse = await fetch(
+      `${base}/api/sessions/${created.id}/requests/${encodeURIComponent(requestItem.requestId)}`,
+    )
+    assert.equal(requestResponse.status, 200)
+    const requestDetail = await requestResponse.json()
+    assert.equal(requestDetail.requestId, requestItem.requestId)
+    assert.ok(requestDetail.messages.some((message) => message.role === 'system'))
+    assert.ok(requestDetail.messages.some((message) => message.role === 'user'))
+    assert.equal(requestDetail.header.provider, 'mock')
+    assert.equal((await fetch(`${base}/api/sessions/${created.id}/requests/missing`)).status, 404)
 
     const list = await (await fetch(`${base}/api/sessions`)).json()
     assert.equal(list.sessions.length, 1)

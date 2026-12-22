@@ -70,6 +70,20 @@ export interface RequestHeaderSnapshot {
   provider: string
   model: string
   tools: ToolSpec[]
+  /** 发送时的采样配置；旧 header 可能没有此字段。 */
+  config?: {
+    temperature: number
+    maxOutputTokens?: number
+    streaming: boolean
+  }
+}
+
+export interface RequestEventData {
+  requestId: string
+  turn: number
+  step: number
+  kind: 'chat' | 'compaction'
+  headerSeq: number
 }
 
 export interface SessionEventMap {
@@ -95,6 +109,7 @@ export interface SessionEventMap {
     header: RequestHeaderSnapshot
     reason: 'initial' | 'change'
   }
+  'request': RequestEventData
   'tool/call': { turn: number; step: number; callId: string; name: string; args: string }
   'tool/result': {
     turn: number
@@ -175,6 +190,8 @@ export function describeEvent(event: SessionEvent): string {
     }
     case 'request/header':
       return `request/header · ${event.data.header.provider}:${event.data.header.model} · ${event.data.header.tools.length} tools · ${event.data.reason}`
+    case 'request':
+      return `request ${event.data.requestId} · turn ${event.data.turn} step ${event.data.step}`
     case 'tool/call':
       return `→ ${event.data.name} ${preview(event.data.args, 40)}`
     case 'tool/result': {

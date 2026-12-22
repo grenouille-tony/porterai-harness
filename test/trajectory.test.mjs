@@ -4,6 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SessionLog } from '../dist/core/session.js'
 import { projectTrajectory } from '../dist/core/trajectory.js'
+import { getRequestDetail } from '../dist/core/requests.js'
 import { PorterAI } from '../dist/app.js'
 import { createScriptedAdapter } from '../dist/llm/mock.js'
 import { makeConfig } from './helpers.mjs'
@@ -189,6 +190,13 @@ test('循环：系统提示词更新使用 replace，请求头只在工具变化
       assert.equal(prompts[0].change, 'initial')
       assert.equal(prompts[1].change, 'system')
       assert.match(prompts[1].system, /RULE B CHANGED/)
+
+      const requests = runtime.session.events.filter((event) => event.type === 'request')
+      assert.equal(requests.length, 2)
+      const detail = getRequestDetail(runtime.session, requests[1].data.requestId)
+      assert.ok(detail !== undefined)
+      assert.equal(detail.messages.filter((message) => message.role === 'system').length, 1)
+      assert.match(detail.messages[0].text, /RULE B CHANGED/)
     } finally {
       await runtime.close()
     }
@@ -196,4 +204,99 @@ test('循环：系统提示词更新使用 replace，请求头只在工具变化
     await app.close()
     cleanup()
   }
+})
+
+test('请求详情：按请求边界重放消息，并生成不含密钥的 OpenAI HTTP body', () => {
+  const session = SessionLog.create('s-request-detail')
+  session.append('turn/start', { turn: 1 })
+  const firstSystem = session.append('system/message', {
+    text: 'OLD SYSTEM',
+    sections: [{ name: 'identity', order: 0, chars: 10, text: 'OLD SYSTEM' }],
+  })
+  const firstHeader = session.append('request/header', {
+    header: {
+      provider: 'deepseek',
+      model: 'model-x',
+      tools: [toolA],
+      config: { temperature: 0.2, maxOutputTokens: 100, streaming: true },
+    },
+    reason: 'initial',
+  })
+  session.append('user/message', { text: 'first question', source: 'user' })
+  session.append('step/start', { turn: 1, step: 1 })
+  const oldContext = session.append('user/message', { text: 'OLD CONTEXT', source: 'runtime-context' })
+  session.append('request', {
+    requestId: 'r-1-1',
+    turn: 1,
+    step: 1,
+    kind: 'chat',
+    headerSeq: firstHeader.seq,
+  })
+  session.append('assistant/message', { text: 'first answer', toolCalls: [] })
+  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+  session.append('turn/start', { turn: 2 })
+  session.append(
+    'system/message',
+    { text: 'NEW SYSTEM', sections: [{ name: 'identity', order: 0, chars: 10, text: 'NEW SYSTEM' }] },
+    { surfaceOp: { op: 'replace', startSeq: firstSystem.seq, endSeq: firstSystem.seq }, sourceEventSeqs: [firstSystem.seq] },
+  )
+  const secondHeader = session.append('request/header', {
+    header: {
+      provider: 'deepseek',
+      model: 'model-x',
+      tools: [toolB],
+      config: { temperature: 0.7, maxOutputTokens: 200, streaming: false },
+    },
+    reason: 'change',
+  })
+  session.append('user/message', { text: 'second question', source: 'user' })
+  session.append('step/start', { turn: 2, step: 1 })
+  session.append(
+    'user/message',
+    { text: 'NEW CONTEXT', source: 'runtime-context' },
+    { surfaceOp: { op: 'replace', startSeq: oldContext.seq, endSeq: oldContext.seq }, sourceEventSeqs: [oldContext.seq] },
+  )
+  const secondRequest = session.append('request', {
+    requestId: 'r-2-1',
+    turn: 2,
+    step: 1,
+    kind: 'chat',
+    headerSeq: secondHeader.seq,
+  })
+  session.append('assistant/message', { text: 'second answer', toolCalls: [] })
+
+  const first = getRequestDetail(session, 'r-1-1')
+  assert.ok(first !== undefined)
+  assert.deepEqual(first.messages.map((message) => message.role), ['system', 'user', 'user'])
+  assert.equal(first.messages[0].text, 'OLD SYSTEM')
+  assert.match(first.messages[2].text, /OLD CONTEXT/)
+  assert.equal(first.header.tools[0].name, 'tool_a')
+  assert.equal(first.wire?.body.model, 'model-x')
+  assert.equal(first.wire?.body.temperature, 0.2)
+  assert.equal(first.wire?.body.max_tokens, 100)
+  assert.equal(first.wire?.body.stream, true)
+  assert.deepEqual(first.wire?.body.messages, [
+    { role: 'system', content: 'OLD SYSTEM' },
+    { role: 'user', content: 'first question' },
+    { role: 'user', content: 'OLD CONTEXT' },
+  ])
+  assert.equal(JSON.stringify(first.wire).includes('apiKey'), false)
+  assert.equal(JSON.stringify(first.wire).includes('authorization'), false)
+
+  const second = getRequestDetail(session, 'r-2-1')
+  assert.ok(second !== undefined)
+  assert.deepEqual(second.messages.map((message) => message.role), ['system', 'user', 'user', 'assistant', 'user'])
+  assert.equal(second.messages[0].text, 'NEW SYSTEM')
+  assert.equal(second.messages.some((message) => message.text === 'OLD CONTEXT'), false)
+  assert.match(second.messages[2].text, /NEW CONTEXT/)
+  assert.equal(second.messages.at(-1).text, 'second question')
+  assert.equal(second.wire?.body.tools[0].function.name, 'tool_b')
+  assert.equal(second.wire?.body.temperature, 0.7)
+  assert.equal(second.wire?.body.max_tokens, 200)
+  assert.equal(second.wire?.body.stream, false)
+  assert.equal(second.requestId, secondRequest.data.requestId)
+  assert.equal(getRequestDetail(session, 'missing'), undefined)
+  const requests = projectTrajectory(session).items.filter((item) => item.kind === 'request')
+  assert.deepEqual(requests.map((item) => item.requestId), ['r-1-1', 'r-2-1'])
 })

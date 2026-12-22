@@ -142,6 +142,8 @@ function bindEvents() {
   el('tab-trajectory').addEventListener('click', () => void setTab('trajectory'))
   el('prompt-close').addEventListener('click', () => el('prompt-dialog').close())
   el('prompt-copy').addEventListener('click', () => void copyPromptDialog())
+  el('request-close').addEventListener('click', () => el('request-dialog').close())
+  el('request-copy').addEventListener('click', () => void copyRequestDialog())
 
   input.addEventListener('input', () => {
     autoResize()
@@ -364,7 +366,22 @@ function renderTrajectoryRow(item, previousPromptSeq) {
     body.appendChild(step)
   }
 
-  if (item.kind === 'prompt') {
+  if (item.kind === 'request') {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'trajectory-request-button'
+    const title = document.createElement('span')
+    title.textContent = '查看本次完整输入'
+    const meta = document.createElement('span')
+    meta.className = 'trajectory-request-meta'
+    meta.textContent = item.requestId
+    const hint = document.createElement('span')
+    hint.className = 'trajectory-request-hint'
+    hint.textContent = '查看 →'
+    button.append(title, meta, hint)
+    button.addEventListener('click', () => void openRequestDialog(item.requestId))
+    body.appendChild(button)
+  } else if (item.kind === 'prompt') {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'trajectory-prompt-button'
@@ -500,6 +517,7 @@ function trajectorySection(label, text) {
 
 function trajectoryRoleLabel(item) {
   switch (item.kind) {
+    case 'request': return '请求'
     case 'prompt': return '系统'
     case 'user': return '用户'
     case 'context': return '上下文'
@@ -775,6 +793,187 @@ async function copyPromptDialog() {
   if (tab === 'system') text = item.system ?? ''
   else if (tab === 'tools') text = JSON.stringify(item.tools ?? [], null, 2)
   else text = JSON.stringify(item, null, 2)
+  try {
+    await navigator.clipboard.writeText(text)
+    toast('已复制当前内容', 'info')
+  } catch {
+    toast('复制失败：浏览器不允许访问剪贴板', 'error')
+  }
+}
+
+/* ───────────────────────────── 单次请求详情 ───────────────────────────── */
+
+let requestDialogState = null
+
+async function openRequestDialog(requestId) {
+  requestDialogState = { requestId, detail: null, error: null, loading: true, tab: 'input' }
+  el('request-dialog').showModal()
+  renderRequestDialog()
+  try {
+    const detail = await api(`/api/sessions/${state.sessionId}/requests/${encodeURIComponent(requestId)}`)
+    if (requestDialogState?.requestId !== requestId) return
+    requestDialogState = { ...requestDialogState, detail, error: null, loading: false }
+  } catch (error) {
+    if (requestDialogState?.requestId !== requestId) return
+    requestDialogState = { ...requestDialogState, detail: null, error: error.message, loading: false }
+  }
+  if (el('request-dialog').open) renderRequestDialog()
+}
+
+function renderRequestDialog() {
+  if (requestDialogState === null) return
+  const { requestId, detail, error, loading, tab } = requestDialogState
+  const title = el('request-dialog-title')
+  const meta = el('request-dialog-meta')
+  const tabs = el('request-tabs')
+  const content = el('request-dialog-content')
+  tabs.replaceChildren()
+  content.replaceChildren()
+  content.scrollTop = 0
+  if (loading) {
+    title.textContent = '本次请求'
+    meta.textContent = requestId
+    const note = document.createElement('p')
+    note.className = 'muted'
+    note.textContent = '正在加载完整输入…'
+    content.appendChild(note)
+    return
+  }
+  if (error !== null || detail === null) {
+    title.textContent = '本次请求'
+    meta.textContent = requestId
+    const note = document.createElement('p')
+    note.className = 'muted'
+    note.textContent = `读取失败：${error ?? '请求不存在'}`
+    content.appendChild(note)
+    return
+  }
+  title.textContent = `第 ${detail.turn} 轮 · step ${detail.step}`
+  meta.textContent = `${detail.requestId} · ${detail.header.provider}:${detail.header.model} · ${detail.messages.length} 条消息 · ${detail.header.tools.length} 个工具`
+  for (const name of ['input', 'wire', 'raw']) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = `prompt-tab${name === tab ? ' active' : ''}`
+    button.textContent = name === 'input' ? '模型输入' : name === 'wire' ? 'HTTP 请求体' : '原始 JSON'
+    button.addEventListener('click', () => {
+      requestDialogState.tab = name
+      renderRequestDialog()
+    })
+    tabs.appendChild(button)
+  }
+  if (tab === 'input') content.appendChild(renderRequestInput(detail))
+  else if (tab === 'wire') content.appendChild(renderRequestWire(detail))
+  else content.appendChild(renderRequestRaw(detail))
+}
+
+function renderRequestInput(detail) {
+  const wrapper = document.createElement('div')
+  wrapper.className = 'request-input'
+  const summary = document.createElement('div')
+  summary.className = 'request-input-summary'
+  summary.textContent = [
+    `模型：${detail.header.provider}:${detail.header.model}`,
+    `消息：${detail.messages.length}`,
+    `工具：${detail.header.tools.length}`,
+    detail.header.config === undefined
+      ? '配置：未记录'
+      : `temperature=${detail.header.config.temperature} · max_tokens=${detail.header.config.maxOutputTokens ?? '默认'} · stream=${detail.header.config.streaming}`,
+  ].join(' · ')
+  wrapper.appendChild(summary)
+
+  const messagesHeading = document.createElement('h3')
+  messagesHeading.textContent = `Messages（${detail.messages.length}）`
+  wrapper.appendChild(messagesHeading)
+  for (const message of detail.messages) {
+    const block = document.createElement('section')
+    block.className = `request-message request-${message.role}`
+    const header = document.createElement('div')
+    header.className = 'request-message-header'
+    const role = document.createElement('span')
+    role.className = 'request-message-role'
+    role.textContent = message.role
+    header.appendChild(role)
+    if (message.toolCallId !== undefined) {
+      const callId = document.createElement('span')
+      callId.className = 'request-message-meta'
+      callId.textContent = `tool_call_id=${message.toolCallId}`
+      header.appendChild(callId)
+    }
+    if (message.isError === true) {
+      const error = document.createElement('span')
+      error.className = 'request-message-error'
+      error.textContent = '工具结果：失败'
+      header.appendChild(error)
+    }
+    block.appendChild(header)
+    if (message.text !== '') {
+      const text = document.createElement('pre')
+      text.className = 'request-message-text'
+      text.textContent = message.text
+      block.appendChild(text)
+    }
+    if (message.toolCalls !== undefined && message.toolCalls.length > 0) {
+      const details = document.createElement('details')
+      details.className = 'request-tool-calls'
+      const summary = document.createElement('summary')
+      summary.textContent = `tool_calls（${message.toolCalls.length}）`
+      const pre = document.createElement('pre')
+      pre.textContent = JSON.stringify(message.toolCalls, null, 2)
+      details.append(summary, pre)
+      block.appendChild(details)
+    }
+    wrapper.appendChild(block)
+  }
+
+  const toolsHeading = document.createElement('h3')
+  toolsHeading.textContent = `工具定义（${detail.header.tools.length}）`
+  wrapper.appendChild(toolsHeading)
+  const toolsDetails = document.createElement('details')
+  toolsDetails.className = 'request-tools'
+  const toolsSummary = document.createElement('summary')
+  toolsSummary.textContent = '展开完整 tools JSON schema'
+  const toolsPre = document.createElement('pre')
+  toolsPre.className = 'request-json'
+  toolsPre.textContent = JSON.stringify(detail.header.tools, null, 2)
+  toolsDetails.append(toolsSummary, toolsPre)
+  wrapper.appendChild(toolsDetails)
+  return wrapper
+}
+
+function renderRequestWire(detail) {
+  const wrapper = document.createElement('div')
+  wrapper.className = 'request-wire'
+  if (detail.wire === undefined) {
+    const note = document.createElement('p')
+    note.className = 'muted'
+    note.textContent = detail.wireUnavailable ?? '该请求没有可预览的 HTTP 请求体。'
+    wrapper.appendChild(note)
+    return wrapper
+  }
+  const note = document.createElement('p')
+  note.className = 'settings-note'
+  note.textContent = `由 ${detail.wire.format} 适配器的纯序列化函数生成；不包含认证信息或 API key。`
+  const pre = document.createElement('pre')
+  pre.className = 'request-json'
+  pre.textContent = JSON.stringify(detail.wire.body, null, 2)
+  wrapper.append(note, pre)
+  return wrapper
+}
+
+function renderRequestRaw(detail) {
+  const pre = document.createElement('pre')
+  pre.className = 'request-json'
+  pre.textContent = JSON.stringify(detail, null, 2)
+  return pre
+}
+
+async function copyRequestDialog() {
+  if (requestDialogState?.detail === null || requestDialogState?.detail === undefined) return
+  const { detail, tab } = requestDialogState
+  let text
+  if (tab === 'wire') text = JSON.stringify(detail.wire?.body ?? null, 2)
+  else if (tab === 'raw') text = JSON.stringify(detail, null, 2)
+  else text = JSON.stringify({ header: detail.header, messages: detail.messages }, null, 2)
   try {
     await navigator.clipboard.writeText(text)
     toast('已复制当前内容', 'info')

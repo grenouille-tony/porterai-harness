@@ -70,8 +70,14 @@ export interface LoopOptions {
   signal?: AbortSignal
   hooks?: LoopHooks
   taskSource?: MessageSource
-  /** provider/model 标识；用于请求头快照（旧调用方可不传，会从 promptContext 推断）。 */
-  requestMeta?: { provider: string; model: string }
+  /** provider/model 与采样配置；用于请求头快照。旧调用方可不传 model，会从 promptContext 推断。 */
+  requestMeta?: {
+    provider: string
+    model: string
+    temperature?: number
+    maxOutputTokens?: number
+    streaming?: boolean
+  }
 }
 
 export interface TurnResult {
@@ -125,14 +131,27 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
     provider: options.requestMeta?.provider ?? requestIdentity(options.promptContext.model).provider,
     model: options.requestMeta?.model ?? requestIdentity(options.promptContext.model).model,
     tools: specs,
+    ...(options.requestMeta?.temperature === undefined
+      ? {}
+      : {
+          config: {
+            temperature: options.requestMeta.temperature,
+            ...(options.requestMeta.maxOutputTokens === undefined
+              ? {}
+              : { maxOutputTokens: options.requestMeta.maxOutputTokens }),
+            streaming: options.requestMeta.streaming === true && hooks.onAssistantDelta !== undefined,
+          },
+        }),
   }
-  const previousHeader = lastRequestHeader(session)
-  if (previousHeader === undefined || JSON.stringify(previousHeader) !== JSON.stringify(requestHeader)) {
-    record('request/header', {
+  const previousHeaderEvent = lastRequestHeaderEvent(session)
+  let headerSeq = previousHeaderEvent?.seq
+  if (previousHeaderEvent === undefined || JSON.stringify(previousHeaderEvent.data.header) !== JSON.stringify(requestHeader)) {
+    headerSeq = record('request/header', {
       header: requestHeader,
-      reason: previousHeader === undefined ? 'initial' : 'change',
-    })
+      reason: previousHeaderEvent === undefined ? 'initial' : 'change',
+    }).seq
   }
+  if (headerSeq === undefined) throw new HarnessError('CONFIG_INVALID', '模型请求缺少请求头快照')
   record('user/message', { text: options.task, source: options.taskSource ?? 'user' })
 
   let step = 0
@@ -187,6 +206,13 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
 
       // ④ 调模型（流式增量是瞬态的，不进日志）。
       const messages = session.deriveMessages()
+      record('request', {
+        requestId: `r-${turn}-${step}`,
+        turn,
+        step,
+        kind: 'chat',
+        headerSeq,
+      })
       const response = await options.adapter.call(
         { messages, tools: specs },
         {
@@ -327,10 +353,10 @@ function requestIdentity(model: string): { provider: string; model: string } {
   return { provider: model.slice(0, separator), model: model.slice(separator + 1) }
 }
 
-function lastRequestHeader(session: SessionLog): RequestHeaderSnapshot | undefined {
+function lastRequestHeaderEvent(session: SessionLog): Extract<SessionEvent, { type: 'request/header' }> | undefined {
   for (let index = session.events.length - 1; index >= 0; index -= 1) {
     const event = session.events[index]
-    if (event?.type === 'request/header') return event.data.header
+    if (event?.type === 'request/header') return event
   }
   return undefined
 }

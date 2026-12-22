@@ -23,6 +23,7 @@ import { PorterAI } from '../app.js'
 import type { SessionRuntime } from '../runtime.js'
 import { project } from '../core/projection.js'
 import { projectTrajectory } from '../core/trajectory.js'
+import { getRequestDetail } from '../core/requests.js'
 import { describeError, HarnessError } from '../core/errors.js'
 import { redact } from '../security/redact.js'
 import { VERSION } from '../core/version.js'
@@ -424,6 +425,14 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
       if (req.method === 'GET' && suffix === '/trajectory') {
         const runtime = await getRuntime(id)
         sendJson(res, 200, projectTrajectory(runtime.session))
+        return
+      }
+      if (req.method === 'GET' && suffix.startsWith('/requests/')) {
+        const runtime = await getRuntime(id)
+        const requestId = decodeURIComponent(suffix.slice('/requests/'.length))
+        const detail = getRequestDetail(runtime.session, requestId)
+        if (detail === undefined) throw new HttpError(404, `请求不存在：${requestId}`)
+        sendJson(res, 200, detail)
         return
       }
       if (req.method === 'GET' && suffix === '/events') {

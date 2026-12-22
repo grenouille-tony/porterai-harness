@@ -99,6 +99,35 @@ export function createOpenAiAdapter(context: AdapterFactoryContext, id = 'openai
   }
 }
 
+export interface OpenAiBodyOptions {
+  model: string
+  temperature: number
+  maxOutputTokens?: number
+  streaming: boolean
+}
+
+/** 与 fetchOnce 共用同一份序列化逻辑；请求详情用它生成 HTTP body 预览。 */
+export function buildOpenAiRequestBody(
+  request: LlmRequest,
+  options: OpenAiBodyOptions,
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    model: options.model,
+    messages: toWireMessages(request.messages),
+    temperature: options.temperature,
+    stream: options.streaming,
+  }
+  if (request.tools.length > 0) {
+    body.tools = request.tools.map((tool) => ({
+      type: 'function',
+      function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+    }))
+    body.tool_choice = 'auto'
+  }
+  if (options.maxOutputTokens !== undefined) body.max_tokens = options.maxOutputTokens
+  return body
+}
+
 async function fetchOnce(
   context: AdapterFactoryContext,
   request: LlmRequest,
@@ -112,20 +141,12 @@ async function fetchOnce(
   options.signal?.addEventListener('abort', onAbort, { once: true })
   const timer = setTimeout(() => controller.abort(), context.requestTimeoutMs)
 
-  const body: Record<string, unknown> = {
+  const body = buildOpenAiRequestBody(request, {
     model: context.model,
-    messages: toWireMessages(request.messages),
     temperature: context.temperature,
-    stream: streaming,
-  }
-  if (request.tools.length > 0) {
-    body.tools = request.tools.map((tool) => ({
-      type: 'function',
-      function: { name: tool.name, description: tool.description, parameters: tool.parameters },
-    }))
-    body.tool_choice = 'auto'
-  }
-  if (context.maxOutputTokens !== undefined) body.max_tokens = context.maxOutputTokens
+    ...(context.maxOutputTokens === undefined ? {} : { maxOutputTokens: context.maxOutputTokens }),
+    streaming,
+  })
 
   const headers: Record<string, string> = {
     'content-type': 'application/json',

@@ -20,6 +20,9 @@
   页签、系统提示词/工具定义快照、更新差异面板、上下文 current/replaced 状态、思考与工具时间线。
   `system/message` 记录 sections 快照；系统提示词变化改为 `replace` 旧节点，`request/header` 记录
   provider/model 与完整工具定义，供工具变化的 diff 和后续请求审计复用。
+- 请求检查：新增每次模型调用的 `request` 边界事件与 `/api/sessions/:id/requests/:requestId`，
+  按请求前缀重放当时的 system/messages/tools/采样配置；轨迹中每步可打开「模型输入 / HTTP 请求体 /
+  原始 JSON」，HTTP body 与 OpenAI 适配器共用同一序列化函数，且不包含 API key。
 
 ### Fixed
 

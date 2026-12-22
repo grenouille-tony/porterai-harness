@@ -34,6 +34,7 @@ porterai serve --host 0.0.0.0 --token "long-random-token"
   默认不重复完整提示词，系统/工具变化时显示更新记录与差异
 - 每一步「查看本次完整输入」：按 request 边界重放当时的 system/messages，并可查看由同一序列化函数
   生成的 OpenAI HTTP 请求体（不含 API key）与原始 JSON
+  （第三个标签现名为「重建详情 JSON」，是本地后端重建的诊断数据，不是发送给 provider 的原始请求）
 - 运行设置面板（编辑 API key、工作区、provider/模型/端点、沙箱、审批；保存后重建并刷新）
 - 运行状态与 token 用量
 

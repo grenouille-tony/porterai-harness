@@ -2262,3 +2262,89 @@ html[data-theme="light"] .toast {
 .request-wire .settings-note {
   margin: 0;
 }
+
+/* 聊天气泡内的“思考 + 工具调用”活动块 */
+.assistant-activity {
+  margin: 4px 0 9px;
+  border-left: 2px solid var(--border-strong);
+  padding-left: 10px;
+}
+
+.assistant-activity > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  user-select: none;
+}
+
+.assistant-activity[open] > summary {
+  margin-bottom: 6px;
+}
+
+.assistant-activity-reasoning {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.message.assistant .assistant-activity-reasoning {
+  color: var(--muted);
+}
+
+.assistant-activity-reasoning p {
+  margin: 0 0 6px;
+}
+
+.assistant-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.trajectory-fold > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  list-style: none;
+}
+
+.trajectory-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.trajectory-fold > summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 14px;
+  color: var(--faint);
+}
+
+.trajectory-fold[open] > summary::before {
+  content: '▾';
+}
+
+.trajectory-fold > summary:hover {
+  color: var(--text);
+}
+
+.trajectory-fold[open] > summary {
+  margin-bottom: 5px;
+}
+
+.trajectory-fold .trajectory-text {
+  padding-left: 14px;
+}
+
+.trajectory-assistant-content {
+  padding-left: 14px;
+}
+
+.trajectory-assistant-content .trajectory-text {
+  padding-left: 0;
+}
+
+.request-raw-note {
+  margin: 0 0 8px;
+}

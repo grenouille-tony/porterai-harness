@@ -406,7 +406,7 @@ function renderTrajectoryRow(item, previousPromptSeq) {
     const text = document.createElement('div')
     text.className = 'trajectory-text'
     text.appendChild(renderMarkdown(item.text))
-    body.appendChild(text)
+    body.appendChild(trajectoryFold(trajectoryPreview(item.text) || '（空消息）', text))
   } else if (item.kind === 'context') {
     const details = document.createElement('details')
     details.className = `trajectory-context${item.active ? ' active' : ''}`
@@ -425,6 +425,8 @@ function renderTrajectoryRow(item, previousPromptSeq) {
     details.append(summary, pre)
     body.appendChild(details)
   } else if (item.kind === 'assistant') {
+    const content = document.createElement('div')
+    content.className = 'trajectory-assistant-content'
     if (item.reasoning !== undefined && item.reasoning !== '') {
       const details = document.createElement('details')
       details.className = 'trajectory-thinking'
@@ -434,19 +436,25 @@ function renderTrajectoryRow(item, previousPromptSeq) {
       reasoning.className = 'reasoning-text markdown'
       reasoning.appendChild(renderMarkdown(item.reasoning))
       details.append(summary, reasoning)
-      body.appendChild(details)
+      content.appendChild(details)
     }
     if (item.text.trim() !== '') {
       const text = document.createElement('div')
       text.className = 'trajectory-text markdown'
       text.appendChild(renderMarkdown(item.text))
-      body.appendChild(text)
+      content.appendChild(text)
     } else if (item.reasoning === undefined) {
       const only = document.createElement('span')
       only.className = 'trajectory-muted'
       only.textContent = '（仅工具调用）'
-      body.appendChild(only)
+      content.appendChild(only)
     }
+    const summary = item.text.trim() !== ''
+      ? trajectoryPreview(item.text)
+      : item.reasoning !== undefined
+        ? '思考过程'
+        : '助手消息'
+    body.appendChild(trajectoryFold(summary || '助手消息', content))
   } else if (item.kind === 'tool') {
     body.appendChild(renderTrajectoryTool(item))
   } else if (item.kind === 'compaction') {
@@ -467,6 +475,20 @@ function renderTrajectoryRow(item, previousPromptSeq) {
   }
   row.append(role, body)
   return row
+}
+
+function trajectoryFold(summaryText, content) {
+  const details = document.createElement('details')
+  details.className = 'trajectory-fold'
+  const summary = document.createElement('summary')
+  summary.textContent = summaryText
+  details.append(summary, content)
+  return details
+}
+
+function trajectoryPreview(text, limit = 130) {
+  const flat = String(text ?? '').replace(/\s+/g, ' ').trim()
+  return flat.length > limit ? `${flat.slice(0, limit)}…` : flat
 }
 
 function renderTrajectoryTool(item) {
@@ -853,7 +875,7 @@ function renderRequestDialog() {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = `prompt-tab${name === tab ? ' active' : ''}`
-    button.textContent = name === 'input' ? '模型输入' : name === 'wire' ? 'HTTP 请求体' : '原始 JSON'
+    button.textContent = name === 'input' ? '模型输入' : name === 'wire' ? 'HTTP 请求体' : '重建详情 JSON'
     button.addEventListener('click', () => {
       requestDialogState.tab = name
       renderRequestDialog()
@@ -960,10 +982,16 @@ function renderRequestWire(detail) {
 }
 
 function renderRequestRaw(detail) {
+  const wrapper = document.createElement('div')
+  wrapper.className = 'request-raw'
+  const note = document.createElement('p')
+  note.className = 'settings-note request-raw-note'
+  note.textContent = '这是本地后端从会话日志重建的请求详情，不是发送给模型的原始请求；实际 HTTP 请求体请看「HTTP 请求体」。'
   const pre = document.createElement('pre')
   pre.className = 'request-json'
   pre.textContent = JSON.stringify(detail, null, 2)
-  return pre
+  wrapper.append(note, pre)
+  return wrapper
 }
 
 async function copyRequestDialog() {
@@ -1069,7 +1097,21 @@ function render(view) {
     [...itemsEl.querySelectorAll('details.tool[open]')].map((node) => node.dataset.seq).filter(Boolean),
   )
   itemsEl.replaceChildren()
-  for (const item of view.items) itemsEl.appendChild(renderItem(item))
+  for (let index = 0; index < view.items.length; index += 1) {
+    const item = view.items[index]
+    if (item.kind === 'message' && item.role === 'assistant') {
+      const tools = []
+      let next = index + 1
+      while (next < view.items.length && view.items[next].kind === 'tool') {
+        tools.push(view.items[next])
+        next += 1
+      }
+      itemsEl.appendChild(renderAssistantMessage(item, tools))
+      index = next - 1
+      continue
+    }
+    itemsEl.appendChild(renderItem(item))
+  }
   for (const seq of openSeqs) {
     const node = itemsEl.querySelector(`details.tool[data-seq="${seq}"]`)
     if (node !== null) node.setAttribute('open', '')
@@ -1094,20 +1136,9 @@ function render(view) {
 
 function renderItem(item) {
   if (item.kind === 'message') {
+    if (item.role === 'assistant') return renderAssistantMessage(item, [])
     const node = document.createElement('article')
     node.className = `message ${item.role}`
-    if (item.reasoning !== undefined && item.reasoning !== '') {
-      const details = document.createElement('details')
-      details.className = 'reasoning'
-      details.open = true
-      const summary = document.createElement('summary')
-      summary.textContent = '思考过程'
-      const reasoning = document.createElement('div')
-      reasoning.className = 'reasoning-text markdown'
-      reasoning.appendChild(renderMarkdown(item.reasoning))
-      details.append(summary, reasoning)
-      node.appendChild(details)
-    }
     const body = document.createElement('div')
     body.className = 'markdown'
     body.appendChild(renderMarkdown(item.text))
@@ -1141,6 +1172,47 @@ function renderItem(item) {
     pre.textContent = item.summary
     details.append(summary, pre)
     node.appendChild(details)
+  }
+  return node
+}
+
+/**
+ * 助手的一条消息 + 紧随其后的工具卡片合并成一个默认折叠的活动块。
+ * 思考文字和工具调用仍然是不同内容，只是减少聊天区默认占据的空间。
+ */
+function renderAssistantMessage(item, tools) {
+  const node = document.createElement('article')
+  node.className = 'message assistant'
+  node.dataset.seq = String(item.seq)
+  const hasReasoning = item.reasoning !== undefined && item.reasoning !== ''
+  if (hasReasoning || tools.length > 0) {
+    const details = document.createElement('details')
+    details.className = 'assistant-activity'
+    const summary = document.createElement('summary')
+    const parts = []
+    if (hasReasoning) parts.push('思考过程')
+    if (tools.length > 0) parts.push(`${tools.length} 个工具调用`)
+    summary.textContent = parts.join(' · ')
+    details.appendChild(summary)
+    if (hasReasoning) {
+      const reasoning = document.createElement('div')
+      reasoning.className = 'reasoning-text markdown assistant-activity-reasoning'
+      reasoning.appendChild(renderMarkdown(item.reasoning))
+      details.appendChild(reasoning)
+    }
+    if (tools.length > 0) {
+      const toolList = document.createElement('div')
+      toolList.className = 'assistant-tools'
+      for (const tool of tools) toolList.appendChild(renderTool(tool))
+      details.appendChild(toolList)
+    }
+    node.appendChild(details)
+  }
+  if (item.text.trim() !== '') {
+    const body = document.createElement('div')
+    body.className = 'markdown'
+    body.appendChild(renderMarkdown(item.text))
+    node.appendChild(body)
   }
   return node
 }

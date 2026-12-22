@@ -40,3 +40,4 @@ desktop.ini
 # packaging
 *.tgz
 release/
+porterai.config.json

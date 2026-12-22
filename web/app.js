@@ -144,6 +144,11 @@ function bindEvents() {
   el('prompt-copy').addEventListener('click', () => void copyPromptDialog())
   el('request-close').addEventListener('click', () => el('request-dialog').close())
   el('request-copy').addEventListener('click', () => void copyRequestDialog())
+  for (const dialog of document.querySelectorAll('dialog:not(#approval-dialog)')) {
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) dialog.close()
+    })
+  }
 
   input.addEventListener('input', () => {
     autoResize()
@@ -871,20 +876,19 @@ function renderRequestDialog() {
   }
   title.textContent = `第 ${detail.turn} 轮 · step ${detail.step}`
   meta.textContent = `${detail.requestId} · ${detail.header.provider}:${detail.header.model} · ${detail.messages.length} 条消息 · ${detail.header.tools.length} 个工具`
-  for (const name of ['input', 'wire', 'raw']) {
+  for (const name of ['input', 'wire']) {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = `prompt-tab${name === tab ? ' active' : ''}`
-    button.textContent = name === 'input' ? '模型输入' : name === 'wire' ? 'HTTP 请求体' : '重建详情 JSON'
+    button.textContent = name === 'input' ? '模型输入' : 'HTTP 请求体'
     button.addEventListener('click', () => {
       requestDialogState.tab = name
       renderRequestDialog()
     })
     tabs.appendChild(button)
   }
-  if (tab === 'input') content.appendChild(renderRequestInput(detail))
-  else if (tab === 'wire') content.appendChild(renderRequestWire(detail))
-  else content.appendChild(renderRequestRaw(detail))
+  if (tab === 'wire') content.appendChild(renderRequestWire(detail))
+  else content.appendChild(renderRequestInput(detail))
 }
 
 function renderRequestInput(detail) {
@@ -906,10 +910,12 @@ function renderRequestInput(detail) {
   messagesHeading.textContent = `Messages（${detail.messages.length}）`
   wrapper.appendChild(messagesHeading)
   for (const message of detail.messages) {
-    const block = document.createElement('section')
+    const isSystem = message.role === 'system'
+    const block = document.createElement(isSystem ? 'section' : 'details')
     block.className = `request-message request-${message.role}`
-    const header = document.createElement('div')
-    header.className = 'request-message-header'
+    if (!isSystem) block.open = false
+    const header = document.createElement(isSystem ? 'div' : 'summary')
+    header.className = `request-message-header${isSystem ? '' : ' request-message-summary'}`
     const role = document.createElement('span')
     role.className = 'request-message-role'
     role.textContent = message.role
@@ -926,12 +932,20 @@ function renderRequestInput(detail) {
       error.textContent = '工具结果：失败'
       header.appendChild(error)
     }
+    if (!isSystem) {
+      const preview = document.createElement('span')
+      preview.className = 'request-message-preview'
+      preview.textContent = requestMessagePreview(message)
+      header.appendChild(preview)
+    }
     block.appendChild(header)
+    const content = document.createElement('div')
+    content.className = 'request-message-content'
     if (message.text !== '') {
       const text = document.createElement('pre')
       text.className = 'request-message-text'
       text.textContent = message.text
-      block.appendChild(text)
+      content.appendChild(text)
     }
     if (message.toolCalls !== undefined && message.toolCalls.length > 0) {
       const details = document.createElement('details')
@@ -941,8 +955,9 @@ function renderRequestInput(detail) {
       const pre = document.createElement('pre')
       pre.textContent = JSON.stringify(message.toolCalls, null, 2)
       details.append(summary, pre)
-      block.appendChild(details)
+      content.appendChild(details)
     }
+    block.appendChild(content)
     wrapper.appendChild(block)
   }
 
@@ -959,6 +974,17 @@ function renderRequestInput(detail) {
   toolsDetails.append(toolsSummary, toolsPre)
   wrapper.appendChild(toolsDetails)
   return wrapper
+}
+
+function requestMessagePreview(message) {
+  const flat = String(message.text ?? '').replace(/\s+/g, ' ').trim()
+  const parts = []
+  if (flat !== '') parts.push(flat.length > 110 ? `${flat.slice(0, 110)}…` : flat)
+  if (message.toolCalls !== undefined && message.toolCalls.length > 0) {
+    parts.push(`${message.toolCalls.length} 个 tool call`)
+  }
+  if (message.toolCallId !== undefined) parts.push(message.toolCallId)
+  return parts.join(' · ') || '（空消息）'
 }
 
 function renderRequestWire(detail) {
@@ -981,25 +1007,11 @@ function renderRequestWire(detail) {
   return wrapper
 }
 
-function renderRequestRaw(detail) {
-  const wrapper = document.createElement('div')
-  wrapper.className = 'request-raw'
-  const note = document.createElement('p')
-  note.className = 'settings-note request-raw-note'
-  note.textContent = '这是本地后端从会话日志重建的请求详情，不是发送给模型的原始请求；实际 HTTP 请求体请看「HTTP 请求体」。'
-  const pre = document.createElement('pre')
-  pre.className = 'request-json'
-  pre.textContent = JSON.stringify(detail, null, 2)
-  wrapper.append(note, pre)
-  return wrapper
-}
-
 async function copyRequestDialog() {
   if (requestDialogState?.detail === null || requestDialogState?.detail === undefined) return
   const { detail, tab } = requestDialogState
   let text
   if (tab === 'wire') text = JSON.stringify(detail.wire?.body ?? null, 2)
-  else if (tab === 'raw') text = JSON.stringify(detail, null, 2)
   else text = JSON.stringify({ header: detail.header, messages: detail.messages }, null, 2)
   try {
     await navigator.clipboard.writeText(text)
@@ -1097,21 +1109,7 @@ function render(view) {
     [...itemsEl.querySelectorAll('details.tool[open]')].map((node) => node.dataset.seq).filter(Boolean),
   )
   itemsEl.replaceChildren()
-  for (let index = 0; index < view.items.length; index += 1) {
-    const item = view.items[index]
-    if (item.kind === 'message' && item.role === 'assistant') {
-      const tools = []
-      let next = index + 1
-      while (next < view.items.length && view.items[next].kind === 'tool') {
-        tools.push(view.items[next])
-        next += 1
-      }
-      itemsEl.appendChild(renderAssistantMessage(item, tools))
-      index = next - 1
-      continue
-    }
-    itemsEl.appendChild(renderItem(item))
-  }
+  itemsEl.appendChild(renderChatItems(view.items))
   for (const seq of openSeqs) {
     const node = itemsEl.querySelector(`details.tool[data-seq="${seq}"]`)
     if (node !== null) node.setAttribute('open', '')
@@ -1132,6 +1130,64 @@ function render(view) {
     showLive()
     liveTextEl.replaceChildren(thinkingNode())
   }
+}
+
+/**
+ * 聊天区把一段连续的助手/工具过程收进一个默认折叠块，只把该段最后一条
+ * 助手消息当作最终回答展示。多个思考步骤不再把用户消息和最终回答隔得很远。
+ */
+function renderChatItems(items) {
+  const fragment = document.createDocumentFragment()
+  let index = 0
+  while (index < items.length) {
+    const item = items[index]
+    if (isAssistantItem(item) || item.kind === 'tool') {
+      let end = index
+      while (end < items.length && (isAssistantItem(items[end]) || items[end].kind === 'tool')) end += 1
+      fragment.appendChild(renderAgentSegment(items.slice(index, end)))
+      index = end
+      continue
+    }
+    fragment.appendChild(renderItem(item))
+    index += 1
+  }
+  return fragment
+}
+
+function renderAgentSegment(segment) {
+  const output = document.createDocumentFragment()
+  const lastAssistantIndex = segment.findLastIndex(isAssistantItem)
+  const hasFinal = lastAssistantIndex >= 0 && isAssistantItem(segment.at(-1))
+  const finalIndex = hasFinal ? lastAssistantIndex : -1
+  const processItems = finalIndex === -1
+    ? segment
+    : segment.filter((_, index) => index !== finalIndex)
+  if (processItems.length > 0) {
+    const details = document.createElement('details')
+    details.className = 'assistant-process'
+    const summary = document.createElement('summary')
+    const steps = processItems.filter(isAssistantItem).length
+    const tools = processItems.filter((item) => item.kind === 'tool').length
+    const parts = []
+    if (steps > 0) parts.push(`${steps} 个步骤`)
+    if (tools > 0) parts.push(`${tools} 个工具调用`)
+    summary.textContent = `执行过程 · ${parts.join(' · ')}`
+    const content = document.createElement('div')
+    content.className = 'assistant-process-content'
+    for (const item of processItems) {
+      content.appendChild(
+        isAssistantItem(item) ? renderAssistantMessage(item, []) : renderTool(item),
+      )
+    }
+    details.append(summary, content)
+    output.appendChild(details)
+  }
+  if (finalIndex !== -1) output.appendChild(renderAssistantMessage(segment[finalIndex], []))
+  return output
+}
+
+function isAssistantItem(item) {
+  return item.kind === 'message' && item.role === 'assistant'
 }
 
 function renderItem(item) {

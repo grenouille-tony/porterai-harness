@@ -2345,6 +2345,60 @@ html[data-theme="light"] .toast {
   padding-left: 0;
 }
 
-.request-raw-note {
-  margin: 0 0 8px;
+details.request-message > summary.request-message-summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.request-message-header::-webkit-details-marker {
+  display: none;
+}
+
+.request-message-summary::before {
+  content: '▸';
+  width: 12px;
+  color: var(--faint);
+  flex: none;
+}
+
+details.request-message[open] > .request-message-summary::before {
+  content: '▾';
+}
+
+.request-message-preview {
+  min-width: 0;
+  flex: 1 1 220px;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.request-message-content {
+  min-width: 0;
+}
+
+.assistant-process {
+  margin: 8px 0 10px;
+  border-left: 2px solid var(--border-strong);
+  padding-left: 10px;
+}
+
+.assistant-process > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  user-select: none;
+}
+
+.assistant-process[open] > summary {
+  margin-bottom: 6px;
+}
+
+.assistant-process-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }

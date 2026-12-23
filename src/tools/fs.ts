@@ -15,6 +15,7 @@ import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { ToolFailure, booleanArg, numberArg, stringArg, type ToolDefinition, type ToolContext } from './types.js'
 import { globToRegExp, toPosix, walkFiles } from './paths.js'
+import { PROMPT_ORDERS } from '../core/prompt.js'
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024
 const MAX_READ_LINES = 2_000
@@ -70,6 +71,13 @@ export const readFileTool: ToolDefinition = {
     additionalProperties: false,
   },
   paths: (args) => (typeof args.path === 'string' ? [args.path] : []),
+  promptSections: [{
+    name: 'tool:read',
+    order: PROMPT_ORDERS.TOOL_READ,
+    text: (ctx) => ctx.tools.includes('read_file')
+      ? '修改已有文件前先 read_file 当前内容；它返回带行号的文本，大文件用 offset/limit 分段读，不要凭记忆或旧输出改文件。'
+      : '',
+  }],
   isConcurrencySafe: () => true,
   async execute(args, ctx) {
     const path = stringArg(args, 'path')
@@ -167,6 +175,17 @@ export const writeFileTool: ToolDefinition = {
     additionalProperties: false,
   },
   paths: (args) => (typeof args.path === 'string' ? [args.path] : []),
+  promptSections: [{
+    name: 'tool:write',
+    order: PROMPT_ORDERS.TOOL_WRITE,
+    text: (ctx) => {
+      if (!ctx.tools.includes('write_file')) return ''
+      const lines = ['write_file 仅用于新建文件或整文件重写。']
+      lines.push(ctx.tools.includes('edit_file') ? '局部修改优先 edit_file。' : '局部修改优先使用精确编辑工具。')
+      lines.push(ctx.tools.includes('read_file') ? '覆盖已有文件前必须先 read_file。' : '覆盖已有文件前必须先读取当前内容。')
+      return lines.join('')
+    },
+  }],
   async execute(args, ctx) {
     const path = stringArg(args, 'path')
     const content = String(args.content ?? '')
@@ -370,6 +389,18 @@ export const editFileTool: ToolDefinition = {
     additionalProperties: false,
   },
   paths: (args) => (typeof args.path === 'string' ? [args.path] : []),
+  promptSections: [{
+    name: 'tool:edit',
+    order: PROMPT_ORDERS.TOOL_EDIT,
+    text: (ctx) => {
+      if (!ctx.tools.includes('edit_file')) return ''
+      return [
+        'edit_file 做精确文本替换；old_string 必须与原始文本完全一致且唯一。',
+        ctx.tools.includes('read_file') ? '不要复制 read_file 的行号前缀。' : '不要复制阅读工具的行号前缀。',
+        '多个位置用 edits 数组一次提交。',
+      ].join('')
+    },
+  }],
   async execute(args, ctx) {
     const path = stringArg(args, 'path')
     const requests = parseFileEdits(args)
@@ -408,6 +439,11 @@ export const listDirTool: ToolDefinition = {
     additionalProperties: false,
   },
   paths: (args) => (typeof args.path === 'string' ? [args.path] : []),
+  promptSections: [{
+    name: 'tool:list_dir',
+    order: PROMPT_ORDERS.TOOL_LIST_DIR,
+    text: (ctx) => ctx.tools.includes('list_dir') ? 'list_dir 只看一层目录；递归查找用 glob。' : '',
+  }],
   isConcurrencySafe: () => true,
   async execute(args, ctx) {
     const path = typeof args.path === 'string' && args.path !== '' ? args.path : '.'
@@ -461,6 +497,13 @@ export const globTool: ToolDefinition = {
     additionalProperties: false,
   },
   paths: (args) => (typeof args.path === 'string' ? [args.path] : []),
+  promptSections: [{
+    name: 'tool:glob',
+    order: PROMPT_ORDERS.TOOL_GLOB,
+    text: (ctx) => ctx.tools.includes('glob')
+      ? '按文件路径用 glob 定位，先缩小 pattern/path 范围，再读取相关片段，不要把整棵目录树倒进上下文。'
+      : '',
+  }],
   isConcurrencySafe: () => true,
   async execute(args, ctx) {
     const pattern = stringArg(args, 'pattern')
@@ -501,6 +544,13 @@ export const grepTool: ToolDefinition = {
     additionalProperties: false,
   },
   paths: (args) => (typeof args.path === 'string' ? [args.path] : []),
+  promptSections: [{
+    name: 'tool:grep',
+    order: PROMPT_ORDERS.TOOL_GREP,
+    text: (ctx) => ctx.tools.includes('grep')
+      ? '按正文用 grep 定位；先用 path/include 缩小范围，再 read_file 命中位置附近内容，不要把整棵目录树或大文件倒进上下文。'
+      : '',
+  }],
   isConcurrencySafe: () => true,
   async execute(args, ctx) {
     const pattern = stringArg(args, 'pattern')

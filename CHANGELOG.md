@@ -39,6 +39,9 @@
 - 上下文：已知模型（如 `deepseek-flash` / `deepseek-v4-pro`）按实际上下文窗口压缩，`maxContextTokens`
   保留为未知模型兜底；压缩前先裁剪超大工具结果并保留原始日志；压缩摘要提示要求保留当前任务、已确认
   文件、已完成/未完成修改和下一步。
+- 提示词拼装：重写 `core/prompt.ts`，引入集中 `PROMPT_ORDERS`、工具-owned `promptSections`、
+  按可见工具条件注入和 `complete` 完整替换；核心 prompt 移除冗余工具名单、过期路径拒绝规则和
+  过度约束，工具指导移至各工具定义文件。
 
 ### Fixed
 

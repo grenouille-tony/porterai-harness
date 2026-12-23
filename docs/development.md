@@ -89,7 +89,8 @@ export const myTool: ToolDefinition = {
 ## 加一个扩展点
 
 - 插件 host 接口在 `src/ext/registry.ts`；
-- 提示词段落是 `{ name, order, text }`；
+- 提示词段落是 `{ name, order, text, complete? }`，内置 order 集中在 `core/prompt.ts` 的 `PROMPT_ORDERS`；
+  工具可以通过 `ToolDefinition.promptSections` 贡献自己的指导；
 - 策略是 `(exec, next) => PreDecision`；
 - 新增扩展点时要问：**它是否让主循环认识了某个具体能力？** 如果是，位置错了。
 

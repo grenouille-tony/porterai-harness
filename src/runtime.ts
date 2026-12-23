@@ -12,7 +12,14 @@ import { HarnessError } from './core/errors.js'
 import { SessionLog } from './core/session.js'
 import type { SessionFile } from './core/persistence.js'
 import type { MessageSource, SessionEvent } from './core/events.js'
-import { PromptAssembler, defaultSections, loadInstructions, type Assembly, type PromptContext } from './core/prompt.js'
+import {
+  collectToolPromptSections,
+  PromptAssembler,
+  defaultSections,
+  loadInstructions,
+  type Assembly,
+  type PromptContext,
+} from './core/prompt.js'
 import { RuntimeContext } from './core/context.js'
 import { Observations } from './security/observation.js'
 import { TodoBoard } from './core/todo.js'
@@ -132,6 +139,7 @@ export class SessionRuntime {
       plugins: this.app.plugins.map((plugin) => plugin.name),
       skills: this.app.skills.map((skill) => ({ name: skill.name, description: skill.description })),
       instructions: loadInstructions(this.app.config.workspace, this.app.config.instructions),
+      toolSections: collectToolPromptSections(this.registry.tools()),
     }
   }
 

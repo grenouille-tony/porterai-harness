@@ -181,7 +181,7 @@ lookup → validate → pre waterfall → [approval] → execute(+timeout) → p
 | 一个工具 | 插件 `registerTool` 或内置 `src/tools/` | 否（插件）/ 可选（内置） |
 | 一条安全策略 | 插件 `addPreHook` | 否 |
 | 结果改写 | 插件 `addPostHook` | 否 |
-| 一段系统提示词 | 插件 `addPromptSection` | 否 |
+| 一段系统提示词 | 插件 `addPromptSection`；工具 `promptSections` | 否 |
 | 领域知识 | `skills/<name>/SKILL.md` | 否 |
 | 外部系统工具 | MCP server | 否 |
 | 换模型 | `provider` + `baseUrl` | 否 |

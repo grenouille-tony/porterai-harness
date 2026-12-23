@@ -7,6 +7,7 @@
  */
 
 import { ToolFailure, type ToolDefinition } from './types.js'
+import { PROMPT_ORDERS } from '../core/prompt.js'
 
 export const todoWriteTool: ToolDefinition = {
   name: 'todo_write',
@@ -39,6 +40,13 @@ export const todoWriteTool: ToolDefinition = {
     required: ['todos'],
     additionalProperties: false,
   },
+  promptSections: [{
+    name: 'tool:todo',
+    order: PROMPT_ORDERS.TOOL_TODO,
+    text: (ctx) => ctx.tools.includes('todo_write')
+      ? '多步或跨轮任务可以用 todo_write 记录步骤并更新状态；简单任务不必为了形式调用。'
+      : '',
+  }],
   isConcurrencySafe: () => false,
   async execute(args, ctx) {
     try {

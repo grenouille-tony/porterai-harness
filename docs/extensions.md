@@ -40,7 +40,7 @@ export default {
         return `hello, ${String(args.name ?? 'world')}`
       },
     })
-    host.addPromptSection({ name: 'hello-note', order: 60, text: '需要打招呼时用 hello 工具。' })
+    host.addPromptSection({ name: 'hello-note', order: 5000, text: '需要打招呼时用 hello 工具。' })
   },
 }
 ```
@@ -60,7 +60,7 @@ porterai capabilities     # 应看到 hello (plugin)
 | `registerTool(tool, origin?)` | 注册工具，返回 disposer |
 | `addPreHook(hook)` | 执行前策略（可 allow/deny/ask） |
 | `addPostHook(hook)` | 结果后处理（可替换内容或 block） |
-| `addPromptSection(section)` | 加系统提示词段落（`name` 唯一、`order` 排序） |
+| `addPromptSection(section)` | 加系统提示词段落（`name` 唯一、`order` 排序；可设 `complete` 完整替换） |
 | `addSkillDir(dir)` | 加技能目录（相对插件调用处或绝对路径） |
 | `log(level, message)` | 写结构化日志 |
 | `tools` / `preHooks` / `postHooks` / `promptSections` | 只读访问（调试用） |
@@ -76,12 +76,17 @@ interface ToolDefinition {
   paths?: (args) => string[]            // 交给沙箱检查的路径
   isConcurrencySafe?: (args) => boolean // 只有明确 true 才并行
   category?: 'fs' | 'shell' | 'web' | 'agent' | 'memory' | 'plan' | 'mcp' | 'other'
+  promptSections?: PromptSection[]     // 工具可见时注入的系统提示词指导
   execute(args, ctx): Promise<string>
 }
 ```
 
 `ctx`（ToolContext）里有：`cwd`、`sessionId`、`mode`、`observations`、`signal`、`stateDir`、
 `spillDir`、`todos`、`logger`、`config`、`memory`、`loadSkill`、`skillNames`、`goal`。
+
+`promptSections` 与插件段落使用相同的 section 结构；工具 section 只在工具被 registry
+收集为 active 时进入请求。内置 `read/write/edit/shell/web/todo` 等工具的指导由工具自己
+提供，不再集中写在 `prompt.ts`。
 
 ### 策略钩子
 
@@ -219,23 +224,43 @@ stdio，一行一条 JSON-RPC 2.0：
 内置段落（按 order）：
 
 ```text
-0   identity
-10  environment
-20  instructions（PORTERAI.md / AGENTS.md）
-30  tools
-35  skills
-40  policy
-50  tool:fs          （文件工具可见时）
-52  tool:shell       （run_cmd 可见时）
-54  tool:web         （web_fetch / web_search 可见时）
-56  tool:background  （后台任务工具可见时）
-58  tool:subagent    （子代理工具可见时）
-60  tool:workflow    （workflow 可见时）
-100+ 插件段落
+-1000 identity
+ 100  instructions（PORTERAI.md / AGENTS.md）
+ 200  environment
+ 300  skills
+ 400  policy
+ 500  scope
+1100  tool:read         （read_file 可见时）
+1200  tool:write        （write_file 可见时）
+1300  tool:edit         （edit_file 可见时）
+1350  tool:list_dir
+1400  tool:glob
+1500  tool:grep
+1600  tool:shell        （run_cmd 可见时）
+1700  tool:background   （后台任务工具可见时）
+2000  tool:web          （web_fetch / web_search 可见时）
+2300  tool:todo         （todo_write 可见时）
+2800  tool:subagent     （子代理工具可见时）
+2900  tool:workflow     （workflow 可见时）
+5000+ 插件自定义段落
 ```
 
-段落名不能重复；空段落会被丢弃。`tool:*` 段落在相应工具不可见时返回空串，不会挤进系统提示词；
-它们只提供使用指导，完整参数仍由 API 的 `tools` 字段传递。`porterai prompt` 可以查看组装结果与各段字符数。
+段落名不能重复；空段落会被丢弃。顺序由集中定义的 `PROMPT_ORDERS` 决定，和插件加载顺序无关；
+`tool:*` 段落由工具定义提供，工具不可见时不会注入。完整参数仍由 API 的 `tools` 字段传递。
+`porterai prompt` 可以查看组装结果与各段字符数。
+
+工具指导示例：
+
+```ts
+promptSections: [{
+  name: 'tool:read',
+  order: PROMPT_ORDERS.TOOL_READ,
+  text: (ctx) => ctx.tools.includes('read_file') ? '修改前先读取；大文件用 offset/limit。' : '',
+}]
+```
+
+当前未实现 DSH 的 agent-scoped section 覆盖和 `system-prompt/assemble` waterfall；
+PorterAI 的插件段落是应用级全局贡献。若需要完全替换系统提示词，可使用 section 的 `complete: true`。
 
 ## 测试你的扩展
 

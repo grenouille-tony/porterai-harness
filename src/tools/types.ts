@@ -11,6 +11,7 @@
 
 import type { HarnessConfig } from '../core/config.js'
 import type { Logger } from '../core/logger.js'
+import type { PromptSection } from '../core/prompt.js'
 import type { TodoBoard } from '../core/todo.js'
 import type { Observations } from '../security/observation.js'
 import type { SandboxMode } from '../security/sandbox.js'
@@ -79,6 +80,8 @@ export interface ToolDefinition {
   /** 只有明确返回 true 才允许与其它调用并发 */
   isConcurrencySafe?: (args: Record<string, unknown>) => boolean
   category?: ToolCategory
+  /** 工具可见时随请求注入的系统提示词段落（DSH/Pi 风格：工具拥有自己的 guidance）。 */
+  promptSections?: readonly PromptSection[]
   execute(args: Record<string, unknown>, ctx: ToolContext): Promise<string>
 }
 

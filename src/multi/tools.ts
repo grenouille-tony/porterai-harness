@@ -11,6 +11,7 @@
  */
 
 import { ToolFailure, booleanArg, numberArg, stringArg, type ToolDefinition } from '../tools/types.js'
+import { PROMPT_ORDERS, type PromptSection } from '../core/prompt.js'
 import type { JobRegistry } from './jobs.js'
 import type { SubagentRegistry } from './subagent.js'
 import { runWorkflowScript } from './workflow.js'
@@ -27,6 +28,77 @@ export const MULTI_AGENT_TOOL_NAMES = [
   'cancel_agent',
   'workflow',
 ] as const
+
+export const backgroundPromptSection: PromptSection = {
+  name: 'tool:background',
+  order: PROMPT_ORDERS.TOOL_BACKGROUND,
+  text: (ctx) => {
+    const tools = ctx.tools
+    const jobTools = ['bg_task', 'job_list', 'job_output', 'job_kill'].filter((name) => tools.includes(name))
+    if (jobTools.length === 0) return ''
+    const lines = ['后台任务：']
+    if (tools.includes('bg_task')) {
+      lines.push('- 预计耗时较长且可与当前工作并行的工作用 bg_task；启动后记下任务 id，不要把“已启动”当成“已成功”。')
+    }
+    if (tools.includes('job_output')) {
+      lines.push('- 需要结果时用 job_output 获取；等待时传 wait=true 和合理的 timeout_ms。等待超时后继续做独立工作或稍后再取，不要忙轮询。')
+    }
+    if (tools.includes('job_list')) {
+      lines.push('- 需要确认任务状态或忘了 id 时用 job_list；不要猜测任务输出。')
+    }
+    if (tools.includes('job_kill')) {
+      lines.push('- 不再需要的任务用 job_kill 取消；结束前收集相关任务的结果，若仍在运行必须在回答中明确说明，不能假设成功。')
+    }
+    return lines.join('\n')
+  },
+}
+
+export const subagentPromptSection: PromptSection = {
+  name: 'tool:subagent',
+  order: PROMPT_ORDERS.TOOL_SUBAGENT,
+  text: (ctx) => {
+    const tools = ctx.tools
+    const agentTools = ['subagent', 'wait_agent', 'list_agents', 'cancel_agent'].filter((name) => tools.includes(name))
+    if (agentTools.length === 0) return ''
+    const lines = ['子代理：']
+    if (tools.includes('subagent')) {
+      lines.push('- 只把边界清晰、可独立完成的调研/实现/审查交给子代理；普通小任务直接做。')
+      lines.push('- subagent 默认 spawn 不继承当前上下文，fork=true 才继承；任务描述要自包含：目标、相关路径、约束和验收标准。')
+      lines.push('- 多个互不依赖的子代理可以在同一轮启动；不要让它们修改同一文件/区域，集成前检查最终 diff 并运行相关测试。')
+    }
+    if (tools.includes('wait_agent')) {
+      lines.push('- 启动后不要把“已启动”当成完成；用 wait_agent 收集结果（或等下一步开始时的完成通知），等待超时先做独立工作，最终整合并验证产出。')
+    }
+    if (tools.includes('list_agents')) {
+      lines.push('- 需要查看进度或名称时用 list_agents。')
+    }
+    if (tools.includes('cancel_agent')) {
+      lines.push('- 不再需要的子代理用 cancel_agent 取消。')
+    }
+    return lines.join('\n')
+  },
+}
+
+export const workflowPromptSection: PromptSection = {
+  name: 'tool:workflow',
+  order: PROMPT_ORDERS.TOOL_WORKFLOW,
+  text: (ctx) => {
+    if (!ctx.tools.includes('workflow')) return ''
+    const delegation = ctx.tools.includes('subagent') ? '用 subagent' : '用可用的委派工具'
+    return [
+      '工作流：',
+      `- workflow 只用于用户明确要求工作流，或任务确实需要大规模多代理编排/扇出；一两件普通委派${delegation}。`,
+      '- workflow 内每个 agent() 都会等待子代理完成；最终检查返回结果和实际产出，验证后再汇报。',
+    ].join('\n')
+  },
+}
+
+/** `porterai prompt` 在没有创建 root session 时也能预览多智能体指导。 */
+export const multiPromptSections: readonly PromptSection[] = [
+  backgroundPromptSection,
+  subagentPromptSection,
+  workflowPromptSection,
+]
 
 export interface MultiToolDeps {
   jobs: JobRegistry
@@ -84,6 +156,7 @@ export function createMultiTools(deps: MultiToolDeps): ToolDefinition[] {
       required: ['command'],
       additionalProperties: false,
     },
+    promptSections: [backgroundPromptSection],
     async execute(args, ctx) {
       const command = stringArg(args, 'command')
       const label = typeof args.label === 'string' && args.label !== '' ? args.label : undefined
@@ -180,6 +253,7 @@ export function createMultiTools(deps: MultiToolDeps): ToolDefinition[] {
       required: ['task'],
       additionalProperties: false,
     },
+    promptSections: [subagentPromptSection],
     async execute(args) {
       const task = stringArg(args, 'task')
       const record = deps.subagents.spawn({ task, fork: booleanArg(args, 'fork', false) })
@@ -279,6 +353,7 @@ export function createMultiTools(deps: MultiToolDeps): ToolDefinition[] {
       required: ['script'],
       additionalProperties: false,
     },
+    promptSections: [workflowPromptSection],
     async execute(args) {
       let parsedArgs: unknown = undefined
       if (typeof args.args === 'string' && args.args.trim() !== '') {

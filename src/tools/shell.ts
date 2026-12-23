@@ -12,6 +12,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { ToolFailure, numberArg, stringArg, type ToolDefinition } from './types.js'
+import { PROMPT_ORDERS } from '../core/prompt.js'
 
 export interface ShellResult {
   code: number | null
@@ -185,6 +186,28 @@ export const runCmdTool: ToolDefinition = {
     required: ['command'],
     additionalProperties: false,
   },
+  promptSections: [{
+    name: 'tool:shell',
+    order: PROMPT_ORDERS.TOOL_SHELL,
+    text: (ctx) => {
+      if (!ctx.tools.includes('run_cmd')) return ''
+      const lines = [
+        '命令执行：',
+        '- 先读退出码和输出：退出码非零就是失败，不要当成成功；从 stderr/输出定位原因，修正命令或代码，不要原样重复同一个失败调用。',
+        '- 超时（TOOL_TIMEOUT）时先缩小范围、拆分命令或减少工作量；确实需要更长时间时再合理提高 timeout_ms，不要机械重试。',
+      ]
+      const readers = ['read_file', 'grep'].filter((name) => ctx.tools.includes(name))
+      lines.push(
+        readers.length === 0
+          ? '- 输出被截断或提示已落盘时，按提示读取完整输出中需要的片段，不要猜测被截断的内容。'
+          : `- 输出被截断或提示已落盘时，按提示用 ${readers.join(' 或 ')} 读取完整输出中需要的片段，不要猜测被截断的内容。`,
+      )
+      if (ctx.tools.includes('bg_task')) {
+        lines.push('- 预计耗时很长且可以后台运行的工作，用 bg_task 启动，避免前台超时。')
+      }
+      return lines.join('\n')
+    },
+  }],
   async execute(args, ctx) {
     const command = stringArg(args, 'command')
     const timeoutMs = args.timeout_ms === undefined ? undefined : numberArg(args, 'timeout_ms')

@@ -15,7 +15,12 @@ import type { HarnessConfig } from './core/config.js'
 import { HarnessError } from './core/errors.js'
 import { Logger } from './core/logger.js'
 import { createSessionId, SessionStore, type SessionSummary } from './core/persistence.js'
-import { defaultSections, PromptAssembler, type PromptSection } from './core/prompt.js'
+import {
+  collectToolPromptSections,
+  defaultSections,
+  PromptAssembler,
+  type PromptSection,
+} from './core/prompt.js'
 import type { PostHook, PreHook } from './core/pipeline.js'
 import { approvalPolicy, commandPolicy, sandboxPolicy, secretPolicy, spillPolicy } from './security/policies.js'
 import { ApprovalBroker } from './security/approval.js'
@@ -33,7 +38,7 @@ import type { ResolvedAdapterInfo } from './llm/registry.js'
 import { MemoryIndex } from './longrun/memory.js'
 import { spillDirFor } from './security/spill.js'
 import { VERSION } from './core/version.js'
-import { MULTI_AGENT_TOOL_NAMES } from './multi/tools.js'
+import { MULTI_AGENT_TOOL_NAMES, multiPromptSections } from './multi/tools.js'
 import type { SessionRuntime } from './runtime.js'
 
 export interface PorterAIOptions {
@@ -327,6 +332,10 @@ export class PorterAI {
       plugins: this.plugins.map((plugin) => plugin.name),
       skills: this.skills.map((skill) => ({ name: skill.name, description: skill.description })),
       instructions: loadInstructions(this.config.workspace, this.config.instructions),
+      toolSections: [
+        ...collectToolPromptSections(this.baseRegistry.tools()),
+        ...(this.config.multiAgent.enabled ? multiPromptSections : []),
+      ],
     })
   }
 

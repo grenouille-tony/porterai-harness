@@ -9,7 +9,7 @@ import type { ToolDefinition } from './types.js'
 import { fsTools } from './fs.js'
 import { runCmdTool } from './shell.js'
 import { webFetchTool } from './web.js'
-import { webSearchTool } from './web-search.js'
+import { createWebSearchTool, webSearchTool } from './web-search.js'
 import { todoWriteTool } from './plan.js'
 import { memorySearchTool } from './memory.js'
 import { skillTool } from './skill.js'
@@ -26,12 +26,12 @@ export { skillTool } from './skill.js'
 export interface BuiltinToolOptions {
   memory: boolean
   skills: boolean
-  webSearch?: boolean
+  webSearch?: { maxQueries: number }
 }
 
 export function createBuiltinTools(options: BuiltinToolOptions): ToolDefinition[] {
   const tools: ToolDefinition[] = [...fsTools, runCmdTool, webFetchTool, todoWriteTool]
-  if (options.webSearch !== false) tools.push(webSearchTool)
+  if (options.webSearch !== undefined) tools.push(createWebSearchTool(options.webSearch))
   if (options.memory) tools.push(memorySearchTool)
   if (options.skills) tools.push(skillTool)
   return tools

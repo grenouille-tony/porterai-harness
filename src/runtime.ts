@@ -284,6 +284,7 @@ export class SessionRuntime {
       loadSkill: (name: string) => this.app.skillBody(name),
       skillNames: this.app.skills.map((skill) => skill.name),
       ...(this.goal === undefined ? {} : { goal: this.goal }),
+      ...(this.app.webSearch === undefined ? {} : { webSearch: this.app.webSearch }),
     }
   }
 

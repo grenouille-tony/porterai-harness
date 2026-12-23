@@ -85,6 +85,7 @@ test('web_search：缺少搜索凭据时返回明确错误码', async () => {
     apiKey: '',
     apiKeyEnv: 'PORTERAI_TEST_SEARCH_KEY',
     count: 4,
+    requestsPerSecond: 5,
     timeoutMs: 1_000,
   })
   await assert.rejects(
@@ -106,6 +107,7 @@ test('web_search：拒绝跟随带凭据的重定向并校验响应结构', asyn
       apiKey: 'search-secret',
       apiKeyEnv: 'PORTERAI_TEST_SEARCH_KEY',
       count: 4,
+      requestsPerSecond: 5,
       timeoutMs: 1_000,
     })
     await assert.rejects(
@@ -125,6 +127,7 @@ test('web_search：拒绝跟随带凭据的重定向并校验响应结构', asyn
         apiKey: 'search-secret',
         apiKeyEnv: 'PORTERAI_TEST_SEARCH_KEY',
         count: 4,
+        requestsPerSecond: 5,
         timeoutMs: 1_000,
       })
       await assert.rejects(
@@ -136,5 +139,67 @@ test('web_search：拒绝跟随带凭据的重定向并校验响应结构', asyn
     }
   } finally {
     if (server.listening) await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('web_search：超时覆盖响应体读取', async () => {
+  let requests = 0
+  const { server, baseUrl } = await listen((_req, res) => {
+    requests += 1
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.write('{"results":[')
+    setTimeout(() => {
+      try {
+        res.end(']}')
+      } catch {
+        // 客户端可能已因超时关闭连接。
+      }
+    }, 300)
+  })
+  try {
+    const provider = createDeepSeekSearchProvider({
+      baseUrl,
+      apiKey: 'search-secret',
+      apiKeyEnv: 'PORTERAI_TEST_SEARCH_KEY',
+      count: 4,
+      requestsPerSecond: 5,
+      timeoutMs: 60,
+    })
+    await assert.rejects(
+      () => provider.search({ query: 'slow body', maxResults: 4 }),
+      (error) => error.code === 'WEB_SEARCH_TIMEOUT',
+    )
+    assert.equal(requests, 1)
+  } finally {
+    server.closeAllConnections?.()
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('web_search：多 query 请求按 requestsPerSecond 限速', async () => {
+  const startedAt = []
+  const { server, baseUrl } = await listen((_req, res) => {
+    startedAt.push(Date.now())
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ results: [] }))
+  })
+  try {
+    const provider = createDeepSeekSearchProvider({
+      baseUrl,
+      apiKey: 'search-secret',
+      apiKeyEnv: 'PORTERAI_TEST_SEARCH_KEY',
+      count: 4,
+      requestsPerSecond: 1,
+      timeoutMs: 5_000,
+    })
+    await Promise.all([
+      provider.search({ query: 'one', maxResults: 4 }),
+      provider.search({ query: 'two', maxResults: 4 }),
+    ])
+    assert.equal(startedAt.length, 2)
+    assert.ok(startedAt[1] - startedAt[0] >= 900, '第二个请求应等待约 1 秒')
+  } finally {
+    server.closeAllConnections?.()
+    await new Promise((resolve) => server.close(resolve))
   }
 })

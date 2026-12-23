@@ -24,6 +24,7 @@ test('配置：默认值安全（workspace-write / 本地 server / deepseek）',
     assert.equal(loaded.config.web.search.enabled, true)
     assert.equal(loaded.config.web.search.baseUrl, 'https://api.deepseek.com/v1/tools')
     assert.equal(loaded.config.web.search.apiKeyEnv, 'DEEPSEEK_API_KEY')
+    assert.equal(loaded.config.web.search.requestsPerSecond, 5)
     assert.equal(loaded.config.workspace, dir)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -138,6 +139,19 @@ test('配置：非回环地址没有 token 时拒绝启动', () => {
   try {
     writeFileSync(join(dir, 'porterai.config.json'), JSON.stringify({ server: { host: '0.0.0.0' } }))
     assert.throws(() => loadConfig({ cwd: dir, isolated: true }), /token/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('配置：非本机搜索端点必须使用 HTTPS', () => {
+  const dir = tempDir()
+  try {
+    writeFileSync(
+      join(dir, 'porterai.config.json'),
+      JSON.stringify({ web: { search: { baseUrl: 'http://search.example.com/v1/tools' } } }),
+    )
+    assert.throws(() => loadConfig({ cwd: dir, isolated: true }), /必须使用 https/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

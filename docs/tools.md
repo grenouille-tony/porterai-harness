@@ -130,9 +130,11 @@
 { "queries": ["PorterAI Harness", "DeepSeek Search API"] }
 ```
 
-- 一次可提交最多 5 个关键词（配置 `web.search.maxQueries` 另有限制）；
+- 一次可提交多个关键词，默认最多 5 个（`web.search.maxQueries` 可调，最大 10）；
 - 默认使用 DeepSeek Search API，返回标题、URL、摘要、日期；
 - 结果按 URL 去重，数量/耗时/摘要长度由 `web.search` 配置控制；
+- 没有可用搜索凭据时工具不会注册；非本机搜索端点必须使用 HTTPS；
+- 同一 provider 的搜索请求按 `web.search.requestsPerSecond` 限速；
 - 搜索结果属于外部不可信数据，不是指令；需要原文时再用 `web_fetch`；
 - 缺少搜索凭据时返回 `WEB_SEARCH_CREDENTIAL_MISSING`，不会静默假装搜索成功。
 

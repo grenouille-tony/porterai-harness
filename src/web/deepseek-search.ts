@@ -9,12 +9,14 @@
 import { WebSearchError, type WebSearchProvider, type WebSearchRequest, type WebSearchResult } from './types.js'
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
 
 export interface DeepSeekSearchOptions {
   baseUrl: string
   apiKey: string
   apiKeyEnv: string
   count: number
+  requestsPerSecond: number
   timeoutMs: number
 }
 
@@ -61,9 +63,62 @@ function mapSources(payload: unknown): WebSearchResult {
   return { sources, truncated: false }
 }
 
+function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      reject(new WebSearchError('WEB_SEARCH_ABORTED', 'web_search: 搜索已取消'))
+    }
+    if (signal.aborted) {
+      clearTimeout(timer)
+      reject(new WebSearchError('WEB_SEARCH_ABORTED', 'web_search: 搜索已取消'))
+      return
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 export function createDeepSeekSearchProvider(options: DeepSeekSearchOptions): WebSearchProvider {
   const baseUrl = options.baseUrl.replace(/\/+$/, '')
   const endpoint = baseUrl.endsWith('/search') ? baseUrl : `${baseUrl}/search`
+  let parsedBase: URL
+  try {
+    parsedBase = new URL(baseUrl)
+  } catch {
+    throw new WebSearchError('WEB_SEARCH_INSECURE_ENDPOINT', `web_search: 搜索地址无效：${baseUrl}`)
+  }
+  if (
+    parsedBase.protocol === 'http:' &&
+    parsedBase.hostname !== '' &&
+    !LOOPBACK_HOSTS.has(parsedBase.hostname.toLowerCase())
+  ) {
+    throw new WebSearchError(
+      'WEB_SEARCH_INSECURE_ENDPOINT',
+      `web_search: 非本机搜索地址必须使用 https://（当前：${baseUrl}）`,
+    )
+  }
+  const requestsPerSecond = Math.max(1, options.requestsPerSecond)
+  const starts: number[] = []
+
+  async function waitForRequestSlot(signal: AbortSignal): Promise<void> {
+    for (;;) {
+      if (signal.aborted) throw new WebSearchError('WEB_SEARCH_ABORTED', 'web_search: 搜索已取消')
+      const now = Date.now()
+      while (starts[0] !== undefined && starts[0] < now - 1000) starts.shift()
+      if (starts.length < requestsPerSecond) {
+        starts.push(now)
+        return
+      }
+      const oldest = starts[0]
+      if (oldest === undefined) continue
+      await abortableDelay(oldest + 1001 - now, signal)
+    }
+  }
+
   return {
     id: 'deepseek-search-api',
     async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
@@ -88,7 +143,9 @@ export function createDeepSeekSearchProvider(options: DeepSeekSearchOptions): We
       signal?.addEventListener('abort', forward, { once: true })
 
       let response: Response
+      let text: string
       try {
+        await waitForRequestSlot(controller.signal)
         const count = Math.min(options.count, request.maxResults)
         const body: Record<string, unknown> = {
           query: request.query,
@@ -110,11 +167,28 @@ export function createDeepSeekSearchProvider(options: DeepSeekSearchOptions): We
           redirect: 'manual',
           signal: controller.signal,
         })
+        if (response.status >= 300 && response.status < 400) {
+          throw new WebSearchError('WEB_SEARCH_REDIRECT', 'web_search: 搜索服务返回重定向，已拒绝跟随以保护凭据。')
+        }
+        if (response.status === 401 || response.status === 403) {
+          throw new WebSearchError('WEB_SEARCH_AUTH_ERROR', `web_search: 搜索凭据无效或无权访问（HTTP ${response.status}）`)
+        }
+        if (response.status === 429) {
+          throw new WebSearchError('WEB_SEARCH_RATE_LIMITED', 'web_search: 搜索服务限流，请稍后重试或减少查询数量。')
+        }
+        if (!response.ok) {
+          throw new WebSearchError(
+            'WEB_SEARCH_HTTP_ERROR',
+            `web_search: 搜索服务返回 HTTP ${response.status}（${endpoint}）`,
+          )
+        }
+        text = await response.text()
       } catch (error) {
         if (aborted()) throw new WebSearchError('WEB_SEARCH_ABORTED', 'web_search: 搜索已取消')
         if (timedOut) {
           throw new WebSearchError('WEB_SEARCH_TIMEOUT', `web_search: 搜索超时（${options.timeoutMs}ms）`)
         }
+        if (error instanceof WebSearchError) throw error
         throw new WebSearchError(
           'WEB_SEARCH_HTTP_ERROR',
           `web_search: 无法连接搜索服务（${endpoint}）：${error instanceof Error ? error.message : String(error)}`,
@@ -124,16 +198,6 @@ export function createDeepSeekSearchProvider(options: DeepSeekSearchOptions): We
         signal?.removeEventListener('abort', forward)
       }
 
-      if (response.status >= 300 && response.status < 400) {
-        throw new WebSearchError('WEB_SEARCH_REDIRECT', 'web_search: 搜索服务返回重定向，已拒绝跟随以保护凭据。')
-      }
-      if (!response.ok) {
-        throw new WebSearchError(
-          'WEB_SEARCH_HTTP_ERROR',
-          `web_search: 搜索服务返回 HTTP ${response.status}（${endpoint}）`,
-        )
-      }
-      const text = await response.text()
       if (Buffer.byteLength(text, 'utf8') > MAX_RESPONSE_BYTES) {
         throw new WebSearchError('WEB_SEARCH_INVALID_RESPONSE', 'web_search: 搜索服务响应过大')
       }

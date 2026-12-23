@@ -203,7 +203,7 @@ test('提示词：porterai prompt 预览包含根会话的多智能体工具指�
   try {
     const assembly = await app.assemblePrompt()
     const names = assembly.sections.map((section) => section.name)
-  for (const expected of ['tool:read', 'tool:shell', 'tool:web_search', 'tool:web_fetch', 'tool:background', 'tool:subagent', 'tool:workflow']) {
+  for (const expected of ['tool:read', 'tool:shell', 'tool:web_fetch', 'tool:background', 'tool:subagent', 'tool:workflow']) {
       assert.ok(names.includes(expected), `porterai prompt 缺少 ${expected}`)
     }
   } finally {

@@ -15,6 +15,7 @@ import type { PromptSection } from '../core/prompt.js'
 import type { TodoBoard } from '../core/todo.js'
 import type { Observations } from '../security/observation.js'
 import type { SandboxMode } from '../security/sandbox.js'
+import type { WebSearchProvider } from '../web/types.js'
 
 export class ToolFailure extends Error {
   readonly code: string
@@ -64,6 +65,8 @@ export interface ToolContext {
   loadSkill?: (name: string) => string | undefined
   skillNames?: readonly string[]
   goal?: GoalHandle
+  /** 可选的共享搜索 provider；没有时 web_search 会按当前配置临时创建 */
+  webSearch?: WebSearchProvider
 }
 
 export type ToolCategory = 'fs' | 'shell' | 'web' | 'agent' | 'memory' | 'plan' | 'mcp' | 'other'

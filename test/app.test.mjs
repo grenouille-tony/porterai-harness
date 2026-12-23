@@ -38,7 +38,7 @@ test('app：能力装配 + 写前必读 + 事件 + 投影', async () => {
   try {
     const caps = app.capabilities()
     const names = caps.tools.map((tool) => tool.name)
-    for (const expected of ['read_file', 'write_file', 'edit_file', 'glob', 'grep', 'run_cmd', 'web_fetch', 'web_search', 'todo_write', 'memory_search']) {
+    for (const expected of ['read_file', 'write_file', 'edit_file', 'glob', 'grep', 'run_cmd', 'web_fetch', 'todo_write', 'memory_search']) {
       assert.ok(names.includes(expected), `缺少工具 ${expected}`)
     }
     assert.equal(caps.multiAgent.enabled, true)
@@ -196,6 +196,9 @@ test('app：mock 适配器无需 API key，且明确标注离线', async () => {
 
 test('app：关闭 web.search.enabled 后不注册 web_search', async () => {
   const { config, cleanup } = makeConfig()
+  const previousKey = process.env.PORTERAI_TEST_SEARCH_KEY
+  process.env.PORTERAI_TEST_SEARCH_KEY = 'search-secret'
+  config.web.search.apiKeyEnv = 'PORTERAI_TEST_SEARCH_KEY'
   config.web.search.enabled = false
   const app = await PorterAI.create(config, { adapterFactory: () => createMockAdapter(), skipMcp: true })
   try {
@@ -204,6 +207,31 @@ test('app：关闭 web.search.enabled 后不注册 web_search', async () => {
     assert.equal(names.includes('web_fetch'), true)
   } finally {
     await app.close()
+    if (previousKey === undefined) delete process.env.PORTERAI_TEST_SEARCH_KEY
+    else process.env.PORTERAI_TEST_SEARCH_KEY = previousKey
+    cleanup()
+  }
+})
+
+test('app：有搜索凭据时注册 web_search 并报告 ready', async () => {
+  const { config, cleanup } = makeConfig()
+  const previousKey = process.env.PORTERAI_TEST_SEARCH_KEY
+  process.env.PORTERAI_TEST_SEARCH_KEY = 'search-secret'
+  config.web.search.apiKeyEnv = 'PORTERAI_TEST_SEARCH_KEY'
+  config.web.search.maxQueries = 2
+  const app = await PorterAI.create(config, { adapterFactory: () => createMockAdapter(), skipMcp: true })
+  try {
+    const caps = app.capabilities()
+    assert.equal(caps.tools.some((tool) => tool.name === 'web_search'), true)
+    assert.equal(caps.webSearch.enabled, true)
+    assert.equal(caps.webSearch.ready, true)
+    assert.equal(caps.webSearch.provider, 'deepseek-search-api')
+    const searchTool = app.baseRegistry.entries().find((entry) => entry.tool.name === 'web_search')?.tool
+    assert.equal(searchTool?.parameters.properties.queries.maxItems, 2)
+  } finally {
+    await app.close()
+    if (previousKey === undefined) delete process.env.PORTERAI_TEST_SEARCH_KEY
+    else process.env.PORTERAI_TEST_SEARCH_KEY = previousKey
     cleanup()
   }
 })

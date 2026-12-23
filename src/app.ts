@@ -11,7 +11,7 @@
 
 import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { HarnessConfig } from './core/config.js'
+import { resolveWebSearchApiKey, type HarnessConfig } from './core/config.js'
 import { HarnessError } from './core/errors.js'
 import { Logger } from './core/logger.js'
 import { createSessionId, SessionStore, type SessionSummary } from './core/persistence.js'
@@ -31,6 +31,8 @@ import { discoverSkills, loadSkillBody, type SkillSummary } from './ext/skills.j
 import { connectMcpServer, type McpConnection } from './ext/mcp/bridge.js'
 import { StdioTransport } from './ext/mcp/transport.js'
 import { createBuiltinTools } from './tools/index.js'
+import { createDeepSeekSearchProvider } from './web/deepseek-search.js'
+import type { WebSearchProvider } from './web/types.js'
 import type { ToolDefinition } from './tools/types.js'
 import { createAdapter } from './llm/registry.js'
 import type { LlmAdapter } from './llm/adapter.js'
@@ -70,6 +72,7 @@ export interface CapabilityReport {
     keepTail: number
     pruneToolResults: boolean
   }
+  webSearch: { enabled: boolean; ready: boolean; provider: string }
   multiAgent: { enabled: boolean; maxConcurrent: number; maxDepth: number }
 }
 
@@ -93,6 +96,7 @@ export class PorterAI {
   readonly approvalBroker: ApprovalBroker
   readonly spillDir: string
   readonly adapterInfo: ResolvedAdapterInfo
+  readonly webSearch?: WebSearchProvider
   private readonly adapterFactory?: () => LlmAdapter
   skills: SkillSummary[]
   plugins: Array<{ name: string; description?: string }> = []
@@ -124,6 +128,19 @@ export class PorterAI {
     this.approvalBroker = new ApprovalBroker({ timeoutMs: config.approvalTimeoutMs })
     this.skills = []
     this.adapterInfo = createAdapter(config)
+    if (config.web.search.enabled) {
+      const apiKey = resolveWebSearchApiKey(config)
+      if (apiKey !== '') {
+        this.webSearch = createDeepSeekSearchProvider({
+          baseUrl: config.web.search.baseUrl,
+          apiKey,
+          apiKeyEnv: config.web.search.apiKeyEnv,
+          count: config.web.search.count,
+          requestsPerSecond: config.web.search.requestsPerSecond,
+          timeoutMs: config.web.search.timeoutMs,
+        })
+      }
+    }
   }
 
   static async create(config: HarnessConfig, options: PorterAIOptions = {}): Promise<PorterAI> {
@@ -192,7 +209,9 @@ export class PorterAI {
     for (const tool of createBuiltinTools({
       memory: config.memory.enabled,
       skills: app.skills.length > 0,
-      webSearch: config.web.search.enabled,
+      ...(app.webSearch === undefined
+        ? {}
+        : { webSearch: { maxQueries: config.web.search.maxQueries } }),
     })) {
       if (app.baseRegistry.has(tool.name)) continue
       app.baseRegistry.register({ tool, source: 'builtin' })
@@ -308,6 +327,11 @@ export class PorterAI {
           : { contextWindowTokens: this.config.compaction.contextWindowTokens }),
         keepTail: this.config.compaction.keepTail,
         pruneToolResults: this.config.compaction.pruneToolResults,
+      },
+      webSearch: {
+        enabled: this.config.web.search.enabled,
+        ready: this.webSearch !== undefined,
+        provider: this.config.web.search.provider,
       },
       multiAgent: { ...this.config.multiAgent },
     }

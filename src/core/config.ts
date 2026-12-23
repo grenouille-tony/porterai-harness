@@ -38,6 +38,7 @@ export interface WebSearchConfigFile {
   apiKeyEnv?: string
   count?: number
   maxQueries?: number
+  requestsPerSecond?: number
   timeoutMs?: number
   summaryMaxChars?: number
 }
@@ -49,6 +50,7 @@ export interface WebSearchConfig {
   apiKeyEnv: string
   count: number
   maxQueries: number
+  requestsPerSecond: number
   timeoutMs: number
   summaryMaxChars: number
 }
@@ -213,6 +215,7 @@ const DEFAULTS = {
       apiKeyEnv: 'DEEPSEEK_API_KEY',
       count: 8,
       maxQueries: 5,
+      requestsPerSecond: 5,
       timeoutMs: 30_000,
       summaryMaxChars: 800,
     },
@@ -400,11 +403,16 @@ export function resolveApiKey(config: Pick<HarnessConfig, 'provider' | 'apiKeyEn
 
 /** 搜索凭据独立于聊天 provider；默认复用 DeepSeek 的凭据解析规则。 */
 export function resolveWebSearchApiKey(config: HarnessConfig): string {
-  return resolveApiKey({
-    provider: 'deepseek',
-    apiKeyEnv: config.web.search.apiKeyEnv,
-    apiKey: config.provider.toLowerCase() === 'deepseek' ? config.apiKey : '',
-  })
+  const fromEnv = process.env[config.web.search.apiKeyEnv]
+  if (fromEnv !== undefined && fromEnv !== '') return fromEnv
+  if (
+    config.provider.toLowerCase() === 'deepseek' &&
+    config.web.search.apiKeyEnv === config.apiKeyEnv &&
+    config.apiKey !== ''
+  ) {
+    return config.apiKey
+  }
+  return ''
 }
 
 export function maskSecret(secret: string): string {
@@ -527,17 +535,34 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
     throw new HarnessError('CONFIG_INVALID', `未知 web.search.provider：${searchProvider}`)
   }
   const searchBaseUrl = String(searchConfig?.baseUrl ?? DEFAULTS.web.search.baseUrl).replace(/\/+$/, '')
+  let parsedSearchUrl: URL
   try {
-    const parsedSearchUrl = new URL(searchBaseUrl)
-    if (parsedSearchUrl.protocol !== 'http:' && parsedSearchUrl.protocol !== 'https:') {
-      throw new Error('protocol')
-    }
+    parsedSearchUrl = new URL(searchBaseUrl)
   } catch {
     throw new HarnessError('CONFIG_INVALID', `web.search.baseUrl 不是合法的 http(s) URL：${searchBaseUrl}`)
+  }
+  if (parsedSearchUrl.protocol !== 'http:' && parsedSearchUrl.protocol !== 'https:') {
+    throw new HarnessError('CONFIG_INVALID', `web.search.baseUrl 只允许 http(s)：${searchBaseUrl}`)
+  }
+  const loopbackHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
+  if (parsedSearchUrl.protocol === 'http:' && !loopbackHosts.has(parsedSearchUrl.hostname.toLowerCase())) {
+    throw new HarnessError(
+      'CONFIG_INVALID',
+      `web.search.baseUrl 非本机地址必须使用 https://（当前：${searchBaseUrl}）`,
+    )
   }
   const searchApiKeyEnv = String(searchConfig?.apiKeyEnv ?? DEFAULTS.web.search.apiKeyEnv).trim()
   if (searchApiKeyEnv === '') {
     throw new HarnessError('CONFIG_INVALID', 'web.search.apiKeyEnv 不能为空')
+  }
+  const searchMaxQueries = positiveInt(
+    searchConfig?.maxQueries,
+    DEFAULTS.web.search.maxQueries,
+    'web.search.maxQueries',
+    warnings,
+  )
+  if (searchMaxQueries > 10) {
+    warnings.push('web.search.maxQueries 最多为 10，已按 10 处理')
   }
 
   const config: HarnessConfig = {
@@ -624,10 +649,11 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
         baseUrl: searchBaseUrl,
         apiKeyEnv: searchApiKeyEnv,
         count: positiveInt(searchConfig?.count, DEFAULTS.web.search.count, 'web.search.count', warnings),
-        maxQueries: positiveInt(
-          searchConfig?.maxQueries,
-          DEFAULTS.web.search.maxQueries,
-          'web.search.maxQueries',
+        maxQueries: Math.min(10, searchMaxQueries),
+        requestsPerSecond: positiveInt(
+          searchConfig?.requestsPerSecond,
+          DEFAULTS.web.search.requestsPerSecond,
+          'web.search.requestsPerSecond',
           warnings,
         ),
         timeoutMs: positiveInt(

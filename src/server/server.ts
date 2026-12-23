@@ -372,6 +372,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
           maxSteps: app.config.maxSteps,
           compaction: app.config.compaction,
           web: app.config.web,
+          webSearchReady: app.webSearch !== undefined,
           multiAgent: app.config.multiAgent,
           apiKeySet: app.config.apiKey !== '',
           apiKeyMasked: maskSecret(app.config.apiKey),

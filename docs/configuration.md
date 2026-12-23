@@ -145,6 +145,7 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
       "apiKeyEnv": "DEEPSEEK_API_KEY",
       "count": 8,
       "maxQueries": 5,
+      "requestsPerSecond": 5,
       "timeoutMs": 30000,
       "summaryMaxChars": 800
     }
@@ -153,7 +154,11 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
 ```
 
 - `enabled=false` 时不注册 `web_search`；
+- 没有可用搜索凭据时也不注册 `web_search`，`/api/config` 的 `webSearchReady=false`；
 - 搜索凭据默认读取 `DEEPSEEK_API_KEY`，与聊天模型 provider 可独立配置；
+- 非本机搜索地址必须使用 `https://`，本机 loopback 才允许 `http://`；
+- `maxQueries` 最大为 10，并同步限制工具 schema；
+- `requestsPerSecond` 控制同一搜索 provider 的请求速率；`timeoutMs` 覆盖响应体读取；
 - 搜索请求禁止跟随重定向，避免凭据转发；
 - 搜索结果属于外部不可信数据，不包含 API key，也不自动执行结果内容。
 

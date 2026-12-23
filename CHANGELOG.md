@@ -48,6 +48,9 @@
 - Web 搜索：新增 `web_search` 工具与 DeepSeek Search API provider，支持多 query、URL 去重、
   超时/凭据错误、拒绝重定向和外部不可信内容标记；`web_search` 与 `web_fetch` 分别拥有 prompt section，
   可通过 `web.search` 配置开关、端点和数量限制。
+- Web 搜索收尾：无凭据时不注册工具并报告 `webSearchReady`；非本机端点强制 HTTPS；超时覆盖完整
+  响应体；按 `requestsPerSecond` 限速；工具 schema 与 `maxQueries` 同步；增加真实 API 门控 smoke test
+  和 401/403/429 错误分类。
 
 ### Fixed
 

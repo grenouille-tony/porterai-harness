@@ -4,7 +4,8 @@
  * 系统提示词是"我是谁"，运行时上下文是"此刻是什么情况"。
  * 后者每一步都会变（时间、工作目录文件数），所以：
  *   - 它是 user-role 消息，不是系统提示词（系统提示词要稳定，才能命中前缀缓存）；
- *   - 每步**替换**上一条，而不是追加——否则历史会被时间戳撑爆。
+ *   - 每步**追加**新快照，不改写旧消息——历史前缀一旦变化，后面的缓存全部失效；
+ *     旧快照会随普通消息一起被压缩裁剪，不会无限增长。
  */
 
 export interface RuntimeFacts {
@@ -36,6 +37,7 @@ export class RuntimeContext {
       ...(facts.platform === undefined ? [] : [`运行平台：${facts.platform}`]),
       `工作目录文件数：${facts.files}`,
       `Elapsed since the preceding sample: ${elapsed}`,
+      'This runtime-context snapshot supersedes earlier runtime-context snapshots.',
     ].join('\n')
     return this.lastText
   }

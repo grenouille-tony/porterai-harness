@@ -5,8 +5,8 @@
  *
  * - 所有事件只追加，落盘为 JSONL（core/persistence.ts）；
  * - 只有"消息事件"会进入 surface，从而进入模型历史；
- * - 压缩与运行时上下文刷新不改写旧行，而是用 `surfaceOp: replace` **遮蔽**旧节点，
- *   旧行仍可审计、可回放（core/compaction.ts）。
+ * - 压缩不改写旧行，而是用 `surfaceOp: replace` **遮蔽**旧节点，旧行仍可审计、可回放；
+ * - 运行时上下文只追加新快照，不改写早期消息，避免破坏模型的前缀缓存。
  *
  * `todo/updated`、`approval/*`、`compaction/*` 都是 log-only 事件：它们不产生模型消息，
  * 但让 UI 与审计能看到"计划是什么、谁批准了什么、什么时候压过上下文"。

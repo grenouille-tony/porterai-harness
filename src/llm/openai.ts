@@ -15,7 +15,7 @@
 import { HarnessError } from '../core/errors.js'
 import { estimateMessagesTokens, estimateTokens } from '../core/tokens.js'
 import { redactValue } from '../security/redact.js'
-import type { Message, ToolCall } from '../core/types.js'
+import type { Message, TokenUsage, ToolCall } from '../core/types.js'
 import type { AdapterFactoryContext, LlmAdapter, LlmCallOptions, LlmRequest, LlmResponse } from './adapter.js'
 import { parseSse } from './sse.js'
 
@@ -32,6 +32,14 @@ interface WireMessage {
   content: string | null
   tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>
   tool_call_id?: string
+}
+
+interface WireUsage {
+  prompt_tokens?: number
+  completion_tokens?: number
+  prompt_cache_hit_tokens?: number
+  prompt_cache_miss_tokens?: number
+  prompt_tokens_details?: { cached_tokens?: number }
 }
 
 interface ChatCompletionChunk {
@@ -51,7 +59,7 @@ interface ChatCompletionChunk {
     }
     finish_reason?: string | null
   }>
-  usage?: { prompt_tokens?: number; completion_tokens?: number }
+  usage?: WireUsage
 }
 
 const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504])
@@ -198,14 +206,7 @@ async function fetchOnce(
       text,
       ...(reasoning === '' ? {} : { reasoning }),
       toolCalls,
-      ...(json.usage === undefined
-        ? {}
-        : {
-            usage: {
-              input: json.usage.prompt_tokens ?? 0,
-              output: json.usage.completion_tokens ?? 0,
-            },
-          }),
+      ...(json.usage === undefined ? {} : { usage: toTokenUsage(json.usage) }),
       ...(choice?.finish_reason === undefined || choice.finish_reason === null
         ? {}
         : { finishReason: choice.finish_reason }),
@@ -244,7 +245,7 @@ async function readStream(
   let text = ''
   let reasoning = ''
   let finishReason: string | undefined
-  let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined
+  let usage: WireUsage | undefined
   const toolAcc = new Map<number, { id?: string; name: string; args: string }>()
 
   for await (const message of parseSse(response.body)) {
@@ -298,11 +299,24 @@ async function readStream(
     text,
     ...(reasoning === '' ? {} : { reasoning }),
     toolCalls,
-    ...(usage === undefined
-      ? {}
-      : { usage: { input: usage.prompt_tokens ?? 0, output: usage.completion_tokens ?? 0 } }),
+    ...(usage === undefined ? {} : { usage: toTokenUsage(usage) }),
     ...(finishReason === undefined ? {} : { finishReason }),
     model,
+  }
+}
+
+function toTokenUsage(usage: WireUsage): TokenUsage {
+  const input = usage.prompt_tokens ?? 0
+  const output = usage.completion_tokens ?? 0
+  const reportedHit = usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens
+  const reportedMiss = usage.prompt_cache_miss_tokens
+  const cacheHitTokens = reportedHit ?? (reportedMiss === undefined ? undefined : Math.max(0, input - reportedMiss))
+  const cacheMissTokens = reportedMiss ?? (cacheHitTokens === undefined ? undefined : Math.max(0, input - cacheHitTokens))
+  return {
+    input,
+    output,
+    ...(cacheHitTokens === undefined ? {} : { cacheHitTokens }),
+    ...(cacheMissTokens === undefined ? {} : { cacheMissTokens }),
   }
 }
 

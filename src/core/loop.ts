@@ -1,7 +1,7 @@
 /**
  * PorterAI Harness · agent 循环
  *
- * 一轮（turn）= 若干步（step）。每步：收割通知 → 刷新运行时上下文 → 需要时压缩 →
+ * 一轮（turn）= 若干步（step）。每步：收割通知 → 追加运行时上下文 → 需要时压缩 →
  * 调模型 → 执行工具（有界并发）→ 落结果。模型不再调用工具时结束。
  *
  * 这个循环刻意保持"薄"：它不解析厂商协议、不决定审批、不做沙箱判断。
@@ -183,7 +183,8 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         record('user/message', { text, source: 'job-notice' })
       }
 
-      // ② 运行时上下文：替换而不是追加。
+      // ② 运行时上下文：只追加，不改写历史前缀。
+      // 前缀缓存按消息顺序匹配；替换早期消息会让其后所有 token 失效。
       const contextText = options.runtime.render({
         turn,
         step,
@@ -194,20 +195,7 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         platform: options.promptContext.platform,
         files: options.filesCount?.() ?? 0,
       })
-      const previous = session.lastRuntimeContextNode()
-      const previousEvent = previous === undefined ? undefined : session.eventAt(previous)
-      if (previous === undefined) {
-        record('user/message', { text: contextText, source: 'runtime-context' })
-      } else if (
-        previousEvent?.type !== 'user/message' ||
-        previousEvent.data.text !== contextText
-      ) {
-        session.append(
-          'user/message',
-          { text: contextText, source: 'runtime-context' },
-          { surfaceOp: { op: 'replace', startSeq: previous, endSeq: previous }, sourceEventSeqs: [previous] },
-        )
-      }
+      record('user/message', { text: contextText, source: 'runtime-context' })
 
       // ③ 上下文预算：在请求之前压，而不是等 400 回来。
       if (options.compaction !== null) {
@@ -252,6 +240,12 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
       if (response.usage !== undefined) {
         usage.input += response.usage.input
         usage.output += response.usage.output
+        if (response.usage.cacheHitTokens !== undefined) {
+          usage.cacheHitTokens = (usage.cacheHitTokens ?? 0) + response.usage.cacheHitTokens
+        }
+        if (response.usage.cacheMissTokens !== undefined) {
+          usage.cacheMissTokens = (usage.cacheMissTokens ?? 0) + response.usage.cacheMissTokens
+        }
         if (response.usage.estimated === true) usage.estimated = true
       } else {
         usage.input += estimateMessagesTokens(messages)

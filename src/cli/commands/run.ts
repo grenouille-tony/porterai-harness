@@ -11,7 +11,7 @@ import type { Phase, ToolExecution } from '../../core/pipeline.js'
 import type { SessionRuntime } from '../../runtime.js'
 import type { CliOptions } from '../args.js'
 import { createApp, installApprovalChannel, printBootLine, printError } from '../context.js'
-import { firstLine, formatDuration, formatCount, ui, warn } from '../ui.js'
+import { firstLine, formatCacheHit, formatDuration, formatCount, ui, warn } from '../ui.js'
 
 export interface ExecutedTurn {
   result: TurnResult
@@ -101,7 +101,8 @@ export async function executeTurn(runtime: SessionRuntime, task: string, options
 export function printTurnFooter(executed: ExecutedTurn): void {
   const { result, durationMs } = executed
   const estimated = result.usage.estimated === true ? '≈' : ''
-  const usage = `输入 ${estimated}${formatCount(result.usage.input)} / 输出 ${estimated}${formatCount(result.usage.output)} token`
+  const cache = formatCacheHit(result.usage)
+  const usage = `输入 ${estimated}${formatCount(result.usage.input)} / 输出 ${estimated}${formatCount(result.usage.output)} token${cache === '' ? '' : ` · ${cache}`}`
   const ended =
     result.ended.kind === 'completed'
       ? ui.green('完成')

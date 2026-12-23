@@ -13,7 +13,7 @@ import { describeSandbox } from '../../security/sandbox.js'
 import { loadConfig } from '../../core/config.js'
 import type { CliOptions } from '../args.js'
 import { buildConfigFlags, createApp, printError } from '../context.js'
-import { firstLine, formatCount, formatDuration, formatTime, section, truncate, ui } from '../ui.js'
+import { firstLine, formatCacheHit, formatCount, formatDuration, formatTime, section, truncate, ui } from '../ui.js'
 
 export async function commandSessions(options: CliOptions): Promise<number> {
   try {
@@ -88,8 +88,9 @@ export async function commandInspect(options: CliOptions, id: string): Promise<n
       `${stats.events} 事件 / ${stats.turns} 轮 / ${stats.steps} 步 / ${stats.toolCalls} 次调用（${stats.toolErrors} 失败）`,
     )
     console.log(`上下文：${stats.nodes} 节点 / ${stats.messages} 消息 / ${stats.compactions} 次压缩 / 遮蔽 ${stats.shadowed}`)
+    const cache = formatCacheHit(stats.usage)
     console.log(
-      `用量：${stats.usage.estimated === true ? '≈' : ''}${formatCount(stats.usage.input)} 输入 / ${formatCount(stats.usage.output)} 输出 token`,
+      `用量：${stats.usage.estimated === true ? '≈' : ''}${formatCount(stats.usage.input)} 输入 / ${formatCount(stats.usage.output)} 输出 token${cache === '' ? '' : ` · ${cache}`}`,
     )
     return 0
   } catch (error) {

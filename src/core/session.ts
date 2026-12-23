@@ -176,7 +176,7 @@ export class SessionLog {
     return event
   }
 
-  /** 最近一个"运行时上下文"节点的 seq（用来原地替换，而不是每步追加）。 */
+  /** 最近一个"运行时上下文"节点的 seq。 */
   lastRuntimeContextNode(): number | undefined {
     for (let index = this.nodes.length - 1; index >= 0; index -= 1) {
       const seq = this.nodes[index]
@@ -363,6 +363,12 @@ export class SessionLog {
       if (event.type !== 'assistant/message' || event.data.usage === undefined) continue
       total.input += event.data.usage.input
       total.output += event.data.usage.output
+      if (event.data.usage.cacheHitTokens !== undefined) {
+        total.cacheHitTokens = (total.cacheHitTokens ?? 0) + event.data.usage.cacheHitTokens
+      }
+      if (event.data.usage.cacheMissTokens !== undefined) {
+        total.cacheMissTokens = (total.cacheMissTokens ?? 0) + event.data.usage.cacheMissTokens
+      }
       if (event.data.usage.estimated === true) total.estimated = true
     }
     return total

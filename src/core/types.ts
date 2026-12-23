@@ -43,6 +43,10 @@ export interface ToolSpec {
 export interface TokenUsage {
   input: number
   output: number
+  /** 命中厂商前缀缓存的输入 token（DeepSeek prompt_cache_hit_tokens / OpenAI cached_tokens） */
+  cacheHitTokens?: number
+  /** 未命中前缀缓存的输入 token；供应商未直接返回时由 input - cacheHitTokens 推导 */
+  cacheMissTokens?: number
   /** 流式响应没有 usage 时由本地估算，UI 会标注 ≈ */
   estimated?: boolean
 }

@@ -2041,7 +2041,12 @@ function truncate(text, limit) {
 function formatUsage(usage) {
   if (usage === undefined || usage === null) return ''
   const prefix = usage.estimated ? '≈' : ''
-  return `${prefix}${formatNumber(usage.input)} in · ${prefix}${formatNumber(usage.output)} out`
+  const base = `${prefix}${formatNumber(usage.input)} in · ${prefix}${formatNumber(usage.output)} out`
+  if (usage.cacheHitTokens === undefined) return base
+  const total =
+    usage.cacheMissTokens === undefined ? usage.input : usage.cacheHitTokens + usage.cacheMissTokens
+  const rate = total > 0 ? (usage.cacheHitTokens / total) * 100 : 0
+  return `${base} · 缓存命中 ${rate.toFixed(1)}%`
 }
 
 function formatNumber(value) {

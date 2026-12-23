@@ -42,11 +42,16 @@
 - 提示词拼装：重写 `core/prompt.ts`，引入集中 `PROMPT_ORDERS`、工具-owned `promptSections`、
   按可见工具条件注入和 `complete` 完整替换；核心 prompt 移除冗余工具名单、过期路径拒绝规则和
   过度约束，工具指导移至各工具定义文件。
-- Prompt 稳定性：工作目录、沙箱/审批模式、模型、平台等运行事实从系统提示词移到每步可替换的
+- Prompt 稳定性：工作目录、沙箱/审批模式、模型、平台等运行事实从系统提示词移到每步追加的
   runtime context，系统提示词不再因前端设置变化而失效；插件列表不再注入提示词。
 
 ### Fixed
 
+- 缓存：运行时上下文改为每步在末尾追加新快照，不再用 `replace` 改写早期消息，避免历史前缀
+  每次请求都变化导致缓存命中率极低；旧快照由压缩裁剪。
+- 用量：解析并记录模型返回的缓存命中/未命中输入 token（DeepSeek `prompt_cache_hit_tokens` /
+  `prompt_cache_miss_tokens`、OpenAI `prompt_tokens_details.cached_tokens`），
+  `inspect`、CLI 运行页脚和 Web 页脚展示缓存命中率。
 - Windows 短路径（8.3）/ junction 作为工作区时，`workspace-write` 误判为越界；
   `checkPath` 现在统一按真实路径比较，并补充回归测试。
 - CLI 的 `--read-only` / `--danger` 标志会被未提供的 `--sandbox` 默认值覆盖，导致实际仍以

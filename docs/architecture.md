@@ -39,7 +39,7 @@ SessionRuntime
   ▼
 runTurn（每个 step）
   1. 写 turn/start、step/start
-  2. 收割 job-notice；刷新 runtime-context
+  2. 收割 job-notice；追加 runtime-context
   3. 需要时写 compaction/*
   4. 调 LLM adapter：messages + tools
      ← text / tool_calls / usage
@@ -104,7 +104,8 @@ CLI / Web 收到 TurnResult
 
 时间、工作目录、沙箱/审批模式、模型、平台、文件数（部分可能随前端设置变化）每步都会进入上下文。
 它不是系统提示词（系统提示词要稳定以命中前缀缓存），
-而是一条可替换的 `user/message`（source=`runtime-context`）：每步用 `replace` 覆盖上一条。
+而是一条追加的 `user/message`（source=`runtime-context`）：每步在历史末尾追加新快照，
+不改写旧消息，保证模型请求的前缀缓存稳定；旧快照由上下文压缩裁剪。
 
 ## 持久化
 

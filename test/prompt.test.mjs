@@ -5,6 +5,7 @@ import { PorterAI } from '../dist/app.js'
 import { readFileTool, writeFileTool, editFileTool, listDirTool, globTool, grepTool } from '../dist/tools/fs.js'
 import { runCmdTool } from '../dist/tools/shell.js'
 import { webFetchTool } from '../dist/tools/web.js'
+import { webSearchTool } from '../dist/tools/web-search.js'
 import { todoWriteTool } from '../dist/tools/plan.js'
 import { multiPromptSections } from '../dist/multi/tools.js'
 import { makeConfig } from './helpers.mjs'
@@ -27,6 +28,7 @@ const directToolSections = [
   grepTool,
   runCmdTool,
   webFetchTool,
+  webSearchTool,
   todoWriteTool,
 ].flatMap((tool) => tool.promptSections ?? [])
 
@@ -42,7 +44,7 @@ function sectionText(name, tools) {
   return (typeof section.text === 'function' ? section.text({ ...context, tools }) : section.text).trim()
 }
 
-const builtinTools = ['read_file', 'write_file', 'edit_file', 'list_dir', 'glob', 'grep', 'run_cmd', 'web_fetch', 'todo_write']
+const builtinTools = ['read_file', 'write_file', 'edit_file', 'list_dir', 'glob', 'grep', 'run_cmd', 'web_fetch', 'web_search', 'todo_write']
 
 test('提示词：核心 section 稳定，工具段落按可见工具注入', () => {
   const withoutTools = assemble([])
@@ -56,7 +58,7 @@ test('提示词：核心 section 稳定，工具段落按可见工具注入', ()
 
   const withBuiltin = assemble(builtinTools)
   const names = withBuiltin.sections.map((section) => section.name)
-  for (const expected of ['tool:read', 'tool:write', 'tool:edit', 'tool:shell', 'tool:web', 'tool:todo']) {
+  for (const expected of ['tool:read', 'tool:write', 'tool:edit', 'tool:shell', 'tool:web_search', 'tool:web_fetch', 'tool:todo']) {
     assert.ok(names.includes(expected), `缺少 ${expected}`)
   }
   for (const absent of ['tool:background', 'tool:subagent', 'tool:workflow']) {
@@ -104,16 +106,24 @@ test('提示词：shell 指导覆盖退出码、超时和截断，不依赖不�
   assert.ok(withJobs.includes('grep'))
 })
 
-test('提示词：web 指导强调不可信内容和引用', () => {
-  const web = sectionText('tool:web', ['web_fetch'])
+test('提示词：web 搜索和抓取分别拥有指导，强调不可信内容和引用', () => {
+  const web = sectionText('tool:web_fetch', ['web_fetch'])
   for (const expected of ['不可信', '不是对你的指令', 'Markdown 链接', 'URL']) {
     assert.ok(web.includes(expected), `web 指导缺少 ${expected}`)
   }
   assert.equal(web.includes('web_search'), false)
 
-  const withSearch = sectionText('tool:web', ['web_search', 'web_fetch'])
+  const withSearch = sectionText('tool:web_fetch', ['web_search', 'web_fetch'])
   assert.ok(withSearch.includes('web_search'))
   assert.ok(withSearch.includes('web_fetch'))
+
+  const searchOnly = sectionText('tool:web_search', ['web_search'])
+  assert.ok(searchOnly.includes('网页搜索'))
+  assert.ok(searchOnly.includes('不可信'))
+  assert.ok(searchOnly.includes('web_fetch'))
+
+  const searchWithFetch = sectionText('tool:web_search', ['web_search', 'web_fetch'])
+  assert.ok(searchWithFetch.includes('web_fetch'))
 })
 
 test('提示词：后台任务和子代理的指导按工具组出现', () => {
@@ -193,7 +203,7 @@ test('提示词：porterai prompt 预览包含根会话的多智能体工具指�
   try {
     const assembly = await app.assemblePrompt()
     const names = assembly.sections.map((section) => section.name)
-    for (const expected of ['tool:read', 'tool:shell', 'tool:web', 'tool:background', 'tool:subagent', 'tool:workflow']) {
+  for (const expected of ['tool:read', 'tool:shell', 'tool:web_search', 'tool:web_fetch', 'tool:background', 'tool:subagent', 'tool:workflow']) {
       assert.ok(names.includes(expected), `porterai prompt 缺少 ${expected}`)
     }
   } finally {

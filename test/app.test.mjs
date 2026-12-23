@@ -38,7 +38,7 @@ test('app：能力装配 + 写前必读 + 事件 + 投影', async () => {
   try {
     const caps = app.capabilities()
     const names = caps.tools.map((tool) => tool.name)
-    for (const expected of ['read_file', 'write_file', 'edit_file', 'glob', 'grep', 'run_cmd', 'web_fetch', 'todo_write', 'memory_search']) {
+    for (const expected of ['read_file', 'write_file', 'edit_file', 'glob', 'grep', 'run_cmd', 'web_fetch', 'web_search', 'todo_write', 'memory_search']) {
       assert.ok(names.includes(expected), `缺少工具 ${expected}`)
     }
     assert.equal(caps.multiAgent.enabled, true)
@@ -188,6 +188,20 @@ test('app：mock 适配器无需 API key，且明确标注离线', async () => {
     } finally {
       await runtime.close()
     }
+  } finally {
+    await app.close()
+    cleanup()
+  }
+})
+
+test('app：关闭 web.search.enabled 后不注册 web_search', async () => {
+  const { config, cleanup } = makeConfig()
+  config.web.search.enabled = false
+  const app = await PorterAI.create(config, { adapterFactory: () => createMockAdapter(), skipMcp: true })
+  try {
+    const names = app.capabilities().tools.map((tool) => tool.name)
+    assert.equal(names.includes('web_search'), false)
+    assert.equal(names.includes('web_fetch'), true)
   } finally {
     await app.close()
     cleanup()

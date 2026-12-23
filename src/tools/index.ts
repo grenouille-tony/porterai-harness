@@ -9,6 +9,7 @@ import type { ToolDefinition } from './types.js'
 import { fsTools } from './fs.js'
 import { runCmdTool } from './shell.js'
 import { webFetchTool } from './web.js'
+import { webSearchTool } from './web-search.js'
 import { todoWriteTool } from './plan.js'
 import { memorySearchTool } from './memory.js'
 import { skillTool } from './skill.js'
@@ -17,6 +18,7 @@ export * from './types.js'
 export { fsTools, readFileTool, writeFileTool, editFileTool, listDirTool, globTool, grepTool } from './fs.js'
 export { runCmdTool, runShell, resolveShell } from './shell.js'
 export { webFetchTool, htmlToText, isPrivateAddress } from './web.js'
+export { webSearchTool } from './web-search.js'
 export { todoWriteTool } from './plan.js'
 export { memorySearchTool } from './memory.js'
 export { skillTool } from './skill.js'
@@ -24,10 +26,12 @@ export { skillTool } from './skill.js'
 export interface BuiltinToolOptions {
   memory: boolean
   skills: boolean
+  webSearch?: boolean
 }
 
 export function createBuiltinTools(options: BuiltinToolOptions): ToolDefinition[] {
   const tools: ToolDefinition[] = [...fsTools, runCmdTool, webFetchTool, todoWriteTool]
+  if (options.webSearch !== false) tools.push(webSearchTool)
   if (options.memory) tools.push(memorySearchTool)
   if (options.skills) tools.push(skillTool)
   return tools

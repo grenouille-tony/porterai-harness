@@ -133,6 +133,30 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
 - 非回环 host 必须提供 token，否则**启动失败**；
 - token 通过 `Authorization: Bearer` 或 `?token=` 传递（EventSource 不能设 header）。
 
+### Web 搜索
+
+```json
+{
+  "web": {
+    "search": {
+      "enabled": true,
+      "provider": "deepseek-search-api",
+      "baseUrl": "https://api.deepseek.com/v1/tools",
+      "apiKeyEnv": "DEEPSEEK_API_KEY",
+      "count": 8,
+      "maxQueries": 5,
+      "timeoutMs": 30000,
+      "summaryMaxChars": 800
+    }
+  }
+}
+```
+
+- `enabled=false` 时不注册 `web_search`；
+- 搜索凭据默认读取 `DEEPSEEK_API_KEY`，与聊天模型 provider 可独立配置；
+- 搜索请求禁止跟随重定向，避免凭据转发；
+- 搜索结果属于外部不可信数据，不包含 API key，也不自动执行结果内容。
+
 ### 扩展
 
 ```json

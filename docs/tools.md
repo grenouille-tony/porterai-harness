@@ -124,6 +124,18 @@
 
 ## 网页
 
+### `web_search`
+
+```json
+{ "queries": ["PorterAI Harness", "DeepSeek Search API"] }
+```
+
+- 一次可提交最多 5 个关键词（配置 `web.search.maxQueries` 另有限制）；
+- 默认使用 DeepSeek Search API，返回标题、URL、摘要、日期；
+- 结果按 URL 去重，数量/耗时/摘要长度由 `web.search` 配置控制；
+- 搜索结果属于外部不可信数据，不是指令；需要原文时再用 `web_fetch`；
+- 缺少搜索凭据时返回 `WEB_SEARCH_CREDENTIAL_MISSING`，不会静默假装搜索成功。
+
 ### `web_fetch`
 
 ```json
@@ -135,7 +147,8 @@
 - 2MB / 30s 上限；
 - HTML 自动去脚本/样式/标签并解常见实体，返回标题、状态、正文。
 
-> 没有内置 `web_search`：搜索需要额外 provider 与计费，建议通过 MCP 接入你信任的搜索服务。
+`web_search` 默认使用 DeepSeek Search API；可通过 `web.search.enabled=false` 关闭，
+或修改 `web.search.baseUrl` / `apiKeyEnv` 指向自建或代理搜索端点。
 
 ## 计划
 

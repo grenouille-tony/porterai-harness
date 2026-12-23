@@ -21,6 +21,9 @@ test('配置：默认值安全（workspace-write / 本地 server / deepseek）',
     assert.equal(loaded.config.compaction.enabled, true)
     assert.equal(loaded.config.maxSteps, 80)
     assert.equal(loaded.config.compaction.pruneToolResults, true)
+    assert.equal(loaded.config.web.search.enabled, true)
+    assert.equal(loaded.config.web.search.baseUrl, 'https://api.deepseek.com/v1/tools')
+    assert.equal(loaded.config.web.search.apiKeyEnv, 'DEEPSEEK_API_KEY')
     assert.equal(loaded.config.workspace, dir)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -63,6 +66,7 @@ test('配置：项目文件覆盖默认值，环境变量再覆盖文件', () =>
         sandbox: 'read-only',
         maxSteps: 7,
         compaction: { maxContextTokens: 1234 },
+        web: { search: { baseUrl: 'http://127.0.0.1:7777/v1/tools', count: 3, maxQueries: 2 } },
         server: { port: 6001 },
       }),
     )
@@ -71,6 +75,9 @@ test('配置：项目文件覆盖默认值，环境变量再覆盖文件', () =>
     assert.equal(fromFile.config.sandbox, 'read-only')
     assert.equal(fromFile.config.maxSteps, 7)
     assert.equal(fromFile.config.compaction.maxContextTokens, 1234)
+    assert.equal(fromFile.config.web.search.baseUrl, 'http://127.0.0.1:7777/v1/tools')
+    assert.equal(fromFile.config.web.search.count, 3)
+    assert.equal(fromFile.config.web.search.maxQueries, 2)
     assert.equal(fromFile.config.server.port, 6001)
     assert.ok(fromFile.sources.some((source) => source.includes('porterai.config.json')))
 

@@ -31,6 +31,28 @@ export interface McpServerConfig {
   cwd?: string
 }
 
+export interface WebSearchConfigFile {
+  enabled?: boolean
+  provider?: string
+  baseUrl?: string
+  apiKeyEnv?: string
+  count?: number
+  maxQueries?: number
+  timeoutMs?: number
+  summaryMaxChars?: number
+}
+
+export interface WebSearchConfig {
+  enabled: boolean
+  provider: 'deepseek-search-api'
+  baseUrl: string
+  apiKeyEnv: string
+  count: number
+  maxQueries: number
+  timeoutMs: number
+  summaryMaxChars: number
+}
+
 export interface ConfigFile {
   provider?: string
   model?: string
@@ -60,6 +82,9 @@ export interface ConfigFile {
     toolResultPruneThresholdChars?: number
     toolResultPruneHeadChars?: number
     toolResultPruneTailChars?: number
+  }
+  web?: {
+    search?: WebSearchConfigFile
   }
   multiAgent?: {
     enabled?: boolean
@@ -116,6 +141,7 @@ export interface HarnessConfig {
     toolResultPruneHeadChars: number
     toolResultPruneTailChars: number
   }
+  web: { search: WebSearchConfig }
   multiAgent: { enabled: boolean; maxConcurrent: number; maxDepth: number }
   memory: { enabled: boolean }
   server: { host: string; port: number; token?: string }
@@ -178,6 +204,18 @@ const DEFAULTS = {
     toolResultPruneThresholdChars: 8_192,
     toolResultPruneHeadChars: 4_096,
     toolResultPruneTailChars: 1_024,
+  },
+  web: {
+    search: {
+      enabled: true,
+      provider: 'deepseek-search-api' as const,
+      baseUrl: 'https://api.deepseek.com/v1/tools',
+      apiKeyEnv: 'DEEPSEEK_API_KEY',
+      count: 8,
+      maxQueries: 5,
+      timeoutMs: 30_000,
+      summaryMaxChars: 800,
+    },
   },
   multiAgent: { enabled: true, maxConcurrent: 4, maxDepth: 2 },
   memory: { enabled: true },
@@ -250,6 +288,15 @@ function mergeConfig(base: ConfigFile, patch: ConfigFile): ConfigFile {
     const right = patch[key]
     if (left !== undefined && right !== undefined) {
       ;(merged as Record<string, unknown>)[key] = { ...left, ...right }
+    }
+  }
+  if (base.web !== undefined || patch.web !== undefined) {
+    merged.web = {
+      ...(base.web ?? {}),
+      ...(patch.web ?? {}),
+      ...((base.web?.search !== undefined || patch.web?.search !== undefined)
+        ? { search: { ...(base.web?.search ?? {}), ...(patch.web?.search ?? {}) } }
+        : {}),
     }
   }
   if (base.headers !== undefined || patch.headers !== undefined) {
@@ -349,6 +396,15 @@ export function resolveApiKey(config: Pick<HarnessConfig, 'provider' | 'apiKeyEn
   const fromFile = readCredentials()[config.provider]
   if (fromFile !== undefined && fromFile !== '') return fromFile
   return config.apiKey
+}
+
+/** 搜索凭据独立于聊天 provider；默认复用 DeepSeek 的凭据解析规则。 */
+export function resolveWebSearchApiKey(config: HarnessConfig): string {
+  return resolveApiKey({
+    provider: 'deepseek',
+    apiKeyEnv: config.web.search.apiKeyEnv,
+    apiKey: config.provider.toLowerCase() === 'deepseek' ? config.apiKey : '',
+  })
 }
 
 export function maskSecret(secret: string): string {
@@ -465,6 +521,24 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
           'compaction.contextWindowTokens',
           warnings,
         )
+  const searchConfig = file.web?.search
+  const searchProvider = String(searchConfig?.provider ?? DEFAULTS.web.search.provider)
+  if (searchProvider !== 'deepseek-search-api') {
+    throw new HarnessError('CONFIG_INVALID', `未知 web.search.provider：${searchProvider}`)
+  }
+  const searchBaseUrl = String(searchConfig?.baseUrl ?? DEFAULTS.web.search.baseUrl).replace(/\/+$/, '')
+  try {
+    const parsedSearchUrl = new URL(searchBaseUrl)
+    if (parsedSearchUrl.protocol !== 'http:' && parsedSearchUrl.protocol !== 'https:') {
+      throw new Error('protocol')
+    }
+  } catch {
+    throw new HarnessError('CONFIG_INVALID', `web.search.baseUrl 不是合法的 http(s) URL：${searchBaseUrl}`)
+  }
+  const searchApiKeyEnv = String(searchConfig?.apiKeyEnv ?? DEFAULTS.web.search.apiKeyEnv).trim()
+  if (searchApiKeyEnv === '') {
+    throw new HarnessError('CONFIG_INVALID', 'web.search.apiKeyEnv 不能为空')
+  }
 
   const config: HarnessConfig = {
     workspace,
@@ -543,6 +617,33 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
       maxDepth: positiveInt(file.multiAgent?.maxDepth, DEFAULTS.multiAgent.maxDepth, 'multiAgent.maxDepth', warnings),
     },
     memory: { enabled: file.memory?.enabled ?? DEFAULTS.memory.enabled },
+    web: {
+      search: {
+        enabled: searchConfig?.enabled ?? DEFAULTS.web.search.enabled,
+        provider: searchProvider as WebSearchConfig['provider'],
+        baseUrl: searchBaseUrl,
+        apiKeyEnv: searchApiKeyEnv,
+        count: positiveInt(searchConfig?.count, DEFAULTS.web.search.count, 'web.search.count', warnings),
+        maxQueries: positiveInt(
+          searchConfig?.maxQueries,
+          DEFAULTS.web.search.maxQueries,
+          'web.search.maxQueries',
+          warnings,
+        ),
+        timeoutMs: positiveInt(
+          searchConfig?.timeoutMs,
+          DEFAULTS.web.search.timeoutMs,
+          'web.search.timeoutMs',
+          warnings,
+        ),
+        summaryMaxChars: positiveInt(
+          searchConfig?.summaryMaxChars,
+          DEFAULTS.web.search.summaryMaxChars,
+          'web.search.summaryMaxChars',
+          warnings,
+        ),
+      },
+    },
     server: {
       host: String(file.server?.host ?? DEFAULTS.server.host),
       port: positiveInt(file.server?.port, DEFAULTS.server.port, 'server.port', warnings),
@@ -600,6 +701,7 @@ export function starterConfig(): ConfigFile {
     approval: DEFAULTS.approval,
     maxSteps: DEFAULTS.maxSteps,
     compaction: { ...DEFAULTS.compaction },
+    web: { search: { ...DEFAULTS.web.search } },
     multiAgent: { ...DEFAULTS.multiAgent },
     memory: { ...DEFAULTS.memory },
     server: { host: DEFAULTS.server.host, port: DEFAULTS.server.port },

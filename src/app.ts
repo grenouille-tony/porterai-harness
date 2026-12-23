@@ -192,6 +192,7 @@ export class PorterAI {
     for (const tool of createBuiltinTools({
       memory: config.memory.enabled,
       skills: app.skills.length > 0,
+      webSearch: config.web.search.enabled,
     })) {
       if (app.baseRegistry.has(tool.name)) continue
       app.baseRegistry.register({ tool, source: 'builtin' })

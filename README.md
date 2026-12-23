@@ -111,6 +111,7 @@ longrun   目标状态机 / 定时补发 / 跨会话检索
 | `edit_file` | 精确替换，一次可多处 | 必须唯一、不重叠；改前必读 |
 | `list_dir` / `glob` / `grep` | 浏览与检索 | 输出有上限；跳过 `.git`/`node_modules` |
 | `run_cmd` | PowerShell / bash | 危险命令拒绝，敏感命令转审批，超时杀进程树 |
+| `web_search` | 真实互联网搜索 | 默认 DeepSeek Search API；结果去重、数量上限、不可信内容标记 |
 | `web_fetch` | 网页转文本 | SSRF 防护（拒绝私网/回环），大小与超时限制 |
 | `todo_write` | 计划板 | 变化写入 `todo/updated` 事件 |
 | `memory_search` | 跨会话检索证据 | 返回 `sessionId` + 原文片段 |

@@ -237,7 +237,8 @@ stdio，一行一条 JSON-RPC 2.0：
 1500  tool:grep
 1600  tool:shell        （run_cmd 可见时）
 1700  tool:background   （后台任务工具可见时）
-2000  tool:web          （web_fetch / web_search 可见时）
+2000  tool:web_search   （web_search 可见时）
+2100  tool:web_fetch    （web_fetch 可见时）
 2300  tool:todo         （todo_write 可见时）
 2800  tool:subagent     （子代理工具可见时）
 2900  tool:workflow     （workflow 可见时）

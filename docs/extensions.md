@@ -225,9 +225,8 @@ stdio，一行一条 JSON-RPC 2.0：
 
 ```text
 -1000 identity
- 100  instructions（PORTERAI.md / AGENTS.md）
- 200  environment
- 300  skills
+100  instructions（PORTERAI.md / AGENTS.md）
+300  skills
  400  policy
  500  scope
 1100  tool:read         （read_file 可见时）

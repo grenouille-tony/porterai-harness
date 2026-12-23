@@ -189,6 +189,9 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         step,
         workspace: options.cwd,
         sandbox: options.sandbox,
+        approval: options.promptContext.approval,
+        model: options.promptContext.model,
+        platform: options.promptContext.platform,
         files: options.filesCount?.() ?? 0,
       })
       const previous = session.lastRuntimeContextNode()

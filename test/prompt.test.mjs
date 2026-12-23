@@ -48,7 +48,7 @@ test('提示词：核心 section 稳定，工具段落按可见工具注入', ()
   const withoutTools = assemble([])
   assert.deepEqual(
     withoutTools.sections.map((section) => section.name),
-    ['identity', 'environment', 'policy', 'scope'],
+    ['identity', 'policy', 'scope'],
   )
   assert.equal(withoutTools.text.includes('文件操作：'), false)
   assert.equal(withoutTools.text.includes('命令执行：'), false)

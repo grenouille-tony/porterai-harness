@@ -12,6 +12,9 @@ export interface RuntimeFacts {
   step: number
   workspace: string
   sandbox: string
+  approval?: string
+  model?: string
+  platform?: string
   /** 工作目录里的文件数（让模型对"规模"有感知） */
   files: number
 }
@@ -28,6 +31,9 @@ export class RuntimeContext {
       `Time sampled while preparing turn ${facts.turn}, step ${facts.step}: ${new Date(now).toISOString()}`,
       `工作目录：${facts.workspace}`,
       `沙箱：${facts.sandbox}`,
+      ...(facts.approval === undefined ? [] : [`审批模式：${facts.approval}`]),
+      ...(facts.model === undefined ? [] : [`模型：${facts.model}`]),
+      ...(facts.platform === undefined ? [] : [`运行平台：${facts.platform}`]),
       `工作目录文件数：${facts.files}`,
       `Elapsed since the preceding sample: ${elapsed}`,
     ].join('\n')

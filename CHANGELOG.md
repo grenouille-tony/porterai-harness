@@ -42,6 +42,8 @@
 - 提示词拼装：重写 `core/prompt.ts`，引入集中 `PROMPT_ORDERS`、工具-owned `promptSections`、
   按可见工具条件注入和 `complete` 完整替换；核心 prompt 移除冗余工具名单、过期路径拒绝规则和
   过度约束，工具指导移至各工具定义文件。
+- Prompt 稳定性：工作目录、沙箱/审批模式、模型、平台等运行事实从系统提示词移到每步可替换的
+  runtime context，系统提示词不再因前端设置变化而失效；插件列表不再注入提示词。
 
 ### Fixed
 

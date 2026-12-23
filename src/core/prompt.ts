@@ -69,7 +69,6 @@ export interface Assembly {
 export const PROMPT_ORDERS = {
   IDENTITY: -1000,
   INSTRUCTIONS: 100,
-  ENVIRONMENT: 200,
   SKILLS: 300,
   POLICY: 400,
   SCOPE: 500,
@@ -162,19 +161,6 @@ export function defaultSections(): PromptSection[] {
           ...instructions.map((item) => `--- ${item.file} ---\n${item.text}`),
         ].join('\n\n')
       },
-    },
-    {
-      name: 'environment',
-      order: PROMPT_ORDERS.ENVIRONMENT,
-      text: (ctx) =>
-        [
-          `工作目录：${ctx.workspace}`,
-          `运行平台：${ctx.platform}`,
-          `模型：${ctx.model}`,
-          `沙箱：${ctx.sandbox}`,
-          `审批模式：${ctx.approval}`,
-          `已加载插件：${ctx.plugins === undefined || ctx.plugins.length === 0 ? '（无）' : ctx.plugins.join(', ')}`,
-        ].join('\n'),
     },
     {
       name: 'skills',

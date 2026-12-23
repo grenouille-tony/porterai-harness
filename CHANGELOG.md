@@ -45,6 +45,9 @@
 - Prompt 稳定性：工作目录、沙箱/审批模式、模型、平台等运行事实从系统提示词移到按变化追加的
   runtime context，时间采样独立按刷新间隔注入，系统提示词不再因前端设置变化而失效；
   插件列表不再注入提示词。
+- 工具顺序：模型可见的 tools schema 默认按名称字典序规范化，并支持配置 `toolOrder`
+  （必须包含 `<unlisted-tools>`）显式固定顺序；请求体和 `request/header` 快照使用同一顺序，
+  避免插件/MCP 注册顺序漂移破坏前缀缓存。
 - Web 搜索：新增 `web_search` 工具与 DeepSeek Search API provider，支持多 query、URL 去重、
   超时/凭据错误、拒绝重定向和外部不可信内容标记；`web_search` 与 `web_fetch` 分别拥有 prompt section，
   可通过 `web.search` 配置开关、端点和数量限制。

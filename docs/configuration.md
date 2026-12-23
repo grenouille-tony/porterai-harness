@@ -58,6 +58,23 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
 | `requestTimeoutMs` | `180000` | 单次模型请求超时 |
 | `retries` | `2` | 429/5xx/网络错误重试次数（指数退避，尊重 Retry-After） |
 | `streaming` | `true` | 流式输出（瞬态，不落日志） |
+| `toolOrder` | 未设置 | 模型可见 tools schema 顺序；未设置时按名称字典序，设置时必须包含 `<unlisted-tools>` |
+
+### 工具顺序
+
+发给模型的 `tools` 数组会先按名称的代码单元字典序规范化，保证插件、MCP、内置工具
+的注册顺序变化不会让请求前缀变化。如果要固定一个面向任务的顺序，配置：
+
+```json
+{
+  "toolOrder": ["read_file", "write_file", "edit_file", "<unlisted-tools>", "workflow"]
+}
+```
+
+- 列出的工具按配置顺序排；
+- 未列出的工具插到 `<unlisted-tools>` 位置，并按名称排序；
+- 重复项、缺少 `<unlisted-tools>`、列出未注册工具都会报错；
+- 列出的名称必须属于当前部署可能注册的工具；只存在部分会话的工具可以不出现（例如子代理会话没有多智能体工具）。
 
 ### 安全与预算
 

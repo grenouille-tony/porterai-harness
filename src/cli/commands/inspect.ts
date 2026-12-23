@@ -221,6 +221,7 @@ export async function commandConfig(options: CliOptions): Promise<number> {
       sandbox: describeSandbox(config.sandbox),
       approval: config.approval,
       maxSteps: String(config.maxSteps),
+      toolOrder: config.toolOrder === undefined ? '（默认：名称字典序）' : config.toolOrder.join(', '),
       streaming: String(config.streaming),
       toolTimeout: formatDuration(config.toolTimeoutMs),
       compaction: `${config.compaction.enabled ? 'on' : 'off'} @ ${config.compaction.maxContextTokens} tokens`,

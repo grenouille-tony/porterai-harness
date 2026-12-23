@@ -32,7 +32,7 @@ import type { GoalHandle, ToolDefinition } from './tools/types.js'
 import type { ToolRegistry } from './ext/registry.js'
 import { JobRegistry } from './multi/jobs.js'
 import { SubagentRegistry, type SubagentRunResult } from './multi/subagent.js'
-import { createMultiTools } from './multi/tools.js'
+import { createMultiTools, MULTI_AGENT_TOOL_NAMES } from './multi/tools.js'
 import { updateGoalTool } from './longrun/tools.js'
 import type { PorterAI } from './app.js'
 
@@ -144,6 +144,16 @@ export class SessionRuntime {
     }
   }
 
+  /** 当前进程可能注册给模型的工具名全集；用于校验配置的 toolOrder。 */
+  private knownToolNames(): ReadonlySet<string> {
+    const names = new Set(this.app.baseRegistry.names())
+    if (this.app.config.multiAgent.enabled) {
+      for (const name of MULTI_AGENT_TOOL_NAMES) names.add(name)
+    }
+    names.add(updateGoalTool.name)
+    return names
+  }
+
   async run(task: string, options: RunOptions = {}): Promise<TurnResult> {
     if (this.closed) throw new HarnessError('CONFIG_INVALID', `会话 ${this.id} 已关闭`)
     if (this.running) {
@@ -164,6 +174,8 @@ export class SessionRuntime {
         promptContext: this.promptContext(),
         runtime: this.runtimeContext,
         timeContext: this.timeContext,
+        ...(this.app.config.toolOrder === undefined ? {} : { toolOrder: this.app.config.toolOrder }),
+        knownToolNames: [...this.knownToolNames()],
         compaction: this.buildCompaction(controller.signal),
         cwd: this.app.config.workspace,
         task,

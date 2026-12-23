@@ -18,6 +18,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { HarnessError } from './errors.js'
 import { parseSandboxMode, type SandboxMode } from '../security/sandbox.js'
 import { knownModelContextWindow } from '../llm/model-info.js'
+import { validateToolOrder } from './tool-order.js'
 
 export type ApprovalMode = 'auto' | 'strict' | 'off'
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
@@ -77,6 +78,8 @@ export interface ConfigFile {
   approval?: string
   approvalTimeoutMs?: number
   maxSteps?: number
+  /** 模型可见工具顺序；必须包含 <unlisted-tools>，缺省按名称字典序 */
+  toolOrder?: string[]
   maxParallelToolCalls?: number
   toolTimeoutMs?: number
   spillMaxChars?: number
@@ -133,6 +136,8 @@ export interface HarnessConfig {
   approval: ApprovalMode
   approvalTimeoutMs: number
   maxSteps: number
+  /** 模型可见工具顺序；缺省按名称字典序排序 */
+  toolOrder?: string[]
   maxParallelToolCalls: number
   toolTimeoutMs: number
   spillMaxChars: number
@@ -537,6 +542,7 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
   const logLevel: LogLevel = ['debug', 'info', 'warn', 'error'].includes(logLevelRaw)
     ? (logLevelRaw as LogLevel)
     : DEFAULTS.logLevel
+  const toolOrder = validateToolOrder(file.toolOrder)
 
   const skillsDirs = (file.skillsDirs ?? ['skills']).map((dir) => resolve(configDir, dir))
   const stateDir = resolve(process.env.PORTERAI_STATE_DIR ?? join(workspace, '.porterai'))
@@ -608,6 +614,7 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
     approval,
     approvalTimeoutMs: positiveInt(file.approvalTimeoutMs, DEFAULTS.approvalTimeoutMs, 'approvalTimeoutMs', warnings),
     maxSteps: positiveInt(file.maxSteps, DEFAULTS.maxSteps, 'maxSteps', warnings),
+    ...(toolOrder === undefined ? {} : { toolOrder }),
     maxParallelToolCalls: positiveInt(
       file.maxParallelToolCalls,
       DEFAULTS.maxParallelToolCalls,

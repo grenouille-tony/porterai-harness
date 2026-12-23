@@ -25,6 +25,7 @@ import type { SandboxMode } from '../security/sandbox.js'
 import type { Observations } from '../security/observation.js'
 import type { PromptAssembler, PromptContext } from './prompt.js'
 import { TimeContext, type RuntimeContext } from './context.js'
+import { orderTools } from './tool-order.js'
 import type { CompactionOptions, CompactionRecord } from './compaction.js'
 import { compactIfNeeded } from './compaction.js'
 import { planGroups, runGroups } from './concurrency.js'
@@ -65,6 +66,10 @@ export interface LoopOptions {
   prompt: PromptAssembler
   promptContext: PromptContext
   runtime: RuntimeContext
+  /** 模型可见工具顺序；缺省按名称字典序，配置时按列出顺序并在 <unlisted-tools> 插入其余工具 */
+  toolOrder?: readonly string[]
+  /** 当前会话可能出现的工具名全集；用于校验 toolOrder 中的名称 */
+  knownToolNames?: readonly string[]
   /** 时间采样器；不传时为本次 turn 创建默认实例（首次注入，之后按 10 分钟刷新） */
   timeContext?: TimeContext
   compaction: CompactionOptions | null
@@ -105,7 +110,11 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
     session.append(type, data)
 
   const turn = session.nextTurn()
-  const specs = options.tools.map((tool) => ({
+  const specs = orderTools(
+    options.tools,
+    options.toolOrder,
+    options.knownToolNames === undefined ? undefined : new Set(options.knownToolNames),
+  ).map((tool) => ({
     name: tool.name,
     description: tool.description,
     parameters: tool.parameters,

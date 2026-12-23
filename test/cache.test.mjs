@@ -1,10 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { PorterAI } from '../dist/app.js'
 import { SessionLog } from '../dist/core/session.js'
+import { TimeContext } from '../dist/core/context.js'
 import { createOpenAiAdapter } from '../dist/llm/openai.js'
-import { createDynamicAdapter } from '../dist/llm/mock.js'
+import { createDynamicAdapter, createScriptedAdapter } from '../dist/llm/mock.js'
 import { formatCacheHit } from '../dist/cli/ui.js'
 import { makeConfig } from './helpers.mjs'
 
@@ -48,12 +51,16 @@ test('缓存：多步请求保持前缀稳定，运行时上下文只追加', as
       const second = requests[1].messages
       assert.ok(first.length < second.length)
       assert.deepEqual(second.slice(0, first.length), first)
-      assert.ok(second.at(-1).text.startsWith('Time sampled while preparing turn 1, step 2:'))
-      const contexts = runtime.session.events.filter(
+      const runtimeContexts = runtime.session.events.filter(
         (event) => event.type === 'user/message' && event.data.source === 'runtime-context',
       )
-      assert.equal(contexts.length, 2)
-      assert.ok(contexts.every((event) => event.surfaceOp === 'append'))
+      assert.equal(runtimeContexts.length, 1)
+      assert.ok(runtimeContexts.every((event) => event.surfaceOp === 'append'))
+      const timeContexts = runtime.session.events.filter(
+        (event) => event.type === 'user/message' && event.data.source === 'time-context',
+      )
+      assert.equal(timeContexts.length, 1)
+      assert.ok(timeContexts.every((event) => event.surfaceOp === 'append'))
     } finally {
       await runtime.close()
     }
@@ -61,6 +68,51 @@ test('缓存：多步请求保持前缀稳定，运行时上下文只追加', as
     await app.close()
     cleanup()
   }
+})
+
+test('上下文：工具创建文件不会触发运行事实快照重新追加', async () => {
+  const { config, cleanup } = makeConfig()
+  const adapter = createScriptedAdapter([
+    {
+      text: '先确认文件不存在。',
+      toolCalls: [{ id: 'r1', name: 'read_file', args: { path: 'created.txt' } }],
+    },
+    {
+      text: '创建文件。',
+      toolCalls: [{ id: 'w1', name: 'write_file', args: { path: 'created.txt', content: 'hello\n' } }],
+    },
+    { text: '完成。', toolCalls: [] },
+  ])
+  const app = await PorterAI.create(config, { adapterFactory: () => adapter, skipMcp: true })
+  try {
+    const runtime = await app.createSession()
+    try {
+      const result = await runtime.run('创建文件')
+      assert.equal(result.ended.kind, 'completed')
+      assert.equal(existsSync(join(config.workspace, 'created.txt')), true)
+      const runtimeContexts = runtime.session.events.filter(
+        (event) => event.type === 'user/message' && event.data.source === 'runtime-context',
+      )
+      assert.equal(runtimeContexts.length, 1)
+      assert.equal(runtimeContexts[0].data.text.includes('文件数'), false)
+    } finally {
+      await runtime.close()
+    }
+  } finally {
+    await app.close()
+    cleanup()
+  }
+})
+
+test('上下文：时间采样按刷新间隔注入，运行事实不重复追加', () => {
+  const time = new TimeContext(600_000)
+  assert.match(time.render({ turn: 1, step: 1 }, 1_000) ?? '', /Time sampled while preparing turn 1, step 1:/)
+  assert.equal(time.render({ turn: 1, step: 2 }, 1_001), undefined)
+  assert.match(time.render({ turn: 1, step: 3 }, 601_000) ?? '', /Time sampled while preparing turn 1, step 3:/)
+
+  const everyStep = new TimeContext(0)
+  assert.match(everyStep.render({ turn: 1, step: 1 }, 0) ?? '', /step 1:/)
+  assert.match(everyStep.render({ turn: 1, step: 2 }, 1) ?? '', /step 2:/)
 })
 
 test('缓存：会话用量聚合命中与未命中 token', () => {

@@ -24,7 +24,7 @@ import type { ToolPipeline, ToolExecution, ToolOutcome } from './pipeline.js'
 import type { SandboxMode } from '../security/sandbox.js'
 import type { Observations } from '../security/observation.js'
 import type { PromptAssembler, PromptContext } from './prompt.js'
-import type { RuntimeContext } from './context.js'
+import { TimeContext, type RuntimeContext } from './context.js'
 import type { CompactionOptions, CompactionRecord } from './compaction.js'
 import { compactIfNeeded } from './compaction.js'
 import { planGroups, runGroups } from './concurrency.js'
@@ -65,13 +65,14 @@ export interface LoopOptions {
   prompt: PromptAssembler
   promptContext: PromptContext
   runtime: RuntimeContext
+  /** 时间采样器；不传时为本次 turn 创建默认实例（首次注入，之后按 10 分钟刷新） */
+  timeContext?: TimeContext
   compaction: CompactionOptions | null
   cwd: string
   task: string
   maxSteps: number
   /** 工具执行所需的共享上下文（signal/sessionId/cwd 由循环覆盖） */
   toolContext: ToolContext
-  filesCount?: () => number
   maxParallelToolCalls?: number
   /** 每步开头收割的通知（后台任务/子代理完成） */
   drainNotices?: () => string[]
@@ -99,6 +100,7 @@ export interface TurnResult {
 export async function runTurn(options: LoopOptions): Promise<TurnResult> {
   const { session } = options
   const hooks = options.hooks ?? {}
+  const timeContext = options.timeContext ?? new TimeContext()
   const record = <T extends SessionEventType>(type: T, data: SessionEventMap[T]): SessionEvent =>
     session.append(type, data)
 
@@ -183,19 +185,24 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         record('user/message', { text, source: 'job-notice' })
       }
 
-      // ② 运行时上下文：只追加，不改写历史前缀。
-      // 前缀缓存按消息顺序匹配；替换早期消息会让其后所有 token 失效。
+      // ② 运行事实只在变化时追加；时间采样单独按刷新间隔注入，避免每步都写一条历史。
+      // 前缀缓存按消息顺序匹配：两者都只追加、不改写旧消息。
       const contextText = options.runtime.render({
-        turn,
-        step,
         workspace: options.cwd,
         sandbox: options.sandbox,
         approval: options.promptContext.approval,
         model: options.promptContext.model,
         platform: options.promptContext.platform,
-        files: options.filesCount?.() ?? 0,
       })
-      record('user/message', { text: contextText, source: 'runtime-context' })
+      const previous = session.lastRuntimeContextNode()
+      const previousEvent = previous === undefined ? undefined : session.eventAt(previous)
+      if (previousEvent?.type !== 'user/message' || previousEvent.data.text !== contextText) {
+        record('user/message', { text: contextText, source: 'runtime-context' })
+      }
+      const timeText = timeContext.render({ turn, step })
+      if (timeText !== undefined) {
+        record('user/message', { text: timeText, source: 'time-context' })
+      }
 
       // ③ 上下文预算：在请求之前压，而不是等 400 回来。
       if (options.compaction !== null) {

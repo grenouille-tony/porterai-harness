@@ -12,6 +12,17 @@
 
 export type Role = 'system' | 'user' | 'assistant' | 'tool'
 
+/** 用户消息的来源。非 `user` 的来源都会在 UI 里显示成居中的系统提示。 */
+export type MessageSource =
+  | 'user'
+  | 'runtime-context'
+  | 'time-context'
+  | 'compact-checkpoint'
+  | 'job-notice'
+  | 'goal-round'
+  | 'finalization'
+  | 'system'
+
 export interface ToolCall {
   /** 调用 id：工具结果必须带回来，模型才知道这是对哪次调用的回答 */
   id: string
@@ -23,6 +34,8 @@ export interface ToolCall {
 export interface Message {
   role: Role
   text: string
+  /** 消息来源；只用于内部识别与重置，不发送给模型协议 */
+  source?: MessageSource
   toolCalls?: ToolCall[]
   /** role === 'tool' 时，指向它回应的调用 */
   toolCallId?: string

@@ -47,7 +47,7 @@ function createDemoAdapter(scripts: Scripts): LlmAdapter {
     name: 'demo',
     async call(request: LlmRequest, options = {}) {
       const lastUser =
-        [...request.messages].reverse().find((message) => message.role === 'user' && !message.text.startsWith('Time sampled'))
+        [...request.messages].reverse().find((message) => message.role === 'user' && message.source === 'user')
           ?.text ?? ''
       const keys = [...queues.keys()].sort((a, b) => b.length - a.length)
       const key = keys.find((candidate) => lastUser.includes(candidate)) ?? 'default'

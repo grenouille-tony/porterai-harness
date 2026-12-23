@@ -204,7 +204,7 @@ export class SessionLog {
       case 'system/message':
         return event.data.text ? { role: 'system', text: event.data.text } : null
       case 'user/message':
-        return { role: 'user', text: event.data.text }
+        return { role: 'user', text: event.data.text, source: event.data.source }
       case 'assistant/message': {
         const { text, toolCalls } = event.data
         if (!text && toolCalls.length === 0) return null

@@ -5,7 +5,7 @@
  *   - 系统提示词是**有序 section 的集合**，按集中定义的 order 升序拼接；
  *   - 通用规则留在核心 section，工具使用规则由各工具的 promptSections 贡献；
  *   - 工具不可见时不会注入该工具的 section；
- *   - 动态事实（时间、文件数）仍放在 core/context.ts，不污染稳定 prompt；
+ *   - 动态事实（时间、运行事实）仍放在 core/context.ts，不污染稳定 prompt；
  *   - order 不是优先级：它只保证确定性；同名重复会 fail loud。
  *
  * 参考 DSH 的 prompt 分层：稳定身份/环境/项目说明/技能/政策在前，工具指导按工具

@@ -150,7 +150,7 @@ test('app：子代理独立会话，父会话只收到结果', async () => {
   ]
   const adapter = createDynamicAdapter('test', (request) => {
     const last =
-      [...request.messages].reverse().find((message) => message.role === 'user' && !message.text.startsWith('Time sampled'))
+      [...request.messages].reverse().find((message) => message.role === 'user' && message.source === 'user')
         ?.text ?? ''
     if (last.includes('子任务：')) return { text: '子代理结果：42', toolCalls: [] }
     return parentScript.shift() ?? { text: '结束', toolCalls: [] }

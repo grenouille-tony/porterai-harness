@@ -9,7 +9,7 @@
  * 跟着变、循环一行没动。
  */
 
-import { mkdirSync, readdirSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { HarnessConfig } from './core/config.js'
 import { HarnessError } from './core/errors.js'
@@ -342,15 +342,6 @@ export class PorterAI {
   skillBody(name: string): string | undefined {
     const skill = this.skills.find((candidate) => candidate.name === name)
     return skill === undefined ? undefined : loadSkillBody(skill)
-  }
-
-  /** 工作目录里的文件数（运行时上下文用；只数一层，避免每步扫全盘）。 */
-  workspaceFileCount(): number {
-    try {
-      return readdirSync(this.config.workspace).length
-    } catch {
-      return 0
-    }
   }
 
   async close(): Promise<void> {

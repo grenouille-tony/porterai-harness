@@ -59,7 +59,7 @@ export function createMockAdapter(): LlmAdapter {
   return createDynamicAdapter('mock', (request) => {
     const lastUser = [...request.messages]
       .reverse()
-      .find((message) => message.role === 'user' && !message.text.startsWith('Time sampled while'))
+      .find((message) => message.role === 'user' && message.source === 'user')
     const task = (lastUser?.text ?? '').replace(/\s+/g, ' ').slice(0, 160)
     return {
       text:

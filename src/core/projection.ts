@@ -129,8 +129,8 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
           })
           break
         }
-        // 运行时上下文每步都变，聊天流里不展示（放在"详情"里）。
-        if (event.data.source === 'runtime-context') break
+        // 运行时/时间上下文是给模型的快照，聊天流里不展示（放在"详情"里）。
+        if (event.data.source === 'runtime-context' || event.data.source === 'time-context') break
         items.push({
           kind: 'notice',
           seq,

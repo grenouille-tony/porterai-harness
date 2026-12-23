@@ -20,7 +20,7 @@ import {
   type Assembly,
   type PromptContext,
 } from './core/prompt.js'
-import { RuntimeContext } from './core/context.js'
+import { RuntimeContext, TimeContext } from './core/context.js'
 import { Observations } from './security/observation.js'
 import { TodoBoard } from './core/todo.js'
 import { ToolPipeline, type Phase, type ToolExecution } from './core/pipeline.js'
@@ -68,6 +68,7 @@ export class SessionRuntime {
   private readonly app: PorterAI
   private readonly prompt: PromptAssembler
   private readonly runtimeContext = new RuntimeContext()
+  private readonly timeContext = new TimeContext()
   private readonly logger: Logger
   private goal?: GoalHandle
   private goalDisposer?: () => void
@@ -162,12 +163,12 @@ export class SessionRuntime {
         prompt: this.prompt,
         promptContext: this.promptContext(),
         runtime: this.runtimeContext,
+        timeContext: this.timeContext,
         compaction: this.buildCompaction(controller.signal),
         cwd: this.app.config.workspace,
         task,
         maxSteps: options.maxSteps ?? this.app.config.maxSteps,
         toolContext: this.buildToolContext(controller.signal),
-        filesCount: () => this.app.workspaceFileCount(),
         maxParallelToolCalls: this.app.config.maxParallelToolCalls,
         drainNotices: () => this.drainNotices(),
         signal: controller.signal,

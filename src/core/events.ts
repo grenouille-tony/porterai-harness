@@ -12,7 +12,9 @@
  * 但让 UI 与审计能看到"计划是什么、谁批准了什么、什么时候压过上下文"。
  */
 
-import type { ToolCall, ToolSpec, TokenUsage } from './types.js'
+import type { MessageSource, ToolCall, ToolSpec, TokenUsage } from './types.js'
+
+export type { MessageSource } from './types.js'
 
 export type TurnEndReason =
   | { kind: 'completed' }
@@ -21,16 +23,6 @@ export type TurnEndReason =
   | { kind: 'error'; message: string; code?: string }
   | { kind: 'aborted'; reason: string }
   | { kind: 'interrupted' }
-
-/** 用户消息的来源。非 `user` 的来源都会在 UI 里显示成居中的系统提示。 */
-export type MessageSource =
-  | 'user'
-  | 'runtime-context'
-  | 'compact-checkpoint'
-  | 'job-notice'
-  | 'goal-round'
-  | 'finalization'
-  | 'system'
 
 /** 消息如何进入 surface。`replace` 的区间是**消息节点的 seq**，两端都包含。 */
 export type SurfaceOp =

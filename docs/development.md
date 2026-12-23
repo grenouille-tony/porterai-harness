@@ -182,7 +182,6 @@ CI 会在 push 后自动跑 Windows/Ubuntu 测试。
 ## 性能备忘
 
 - 每条事件 fsync（`sessionFsync:false` 可关）；
-- `workspaceFileCount()` 每步只数一层目录；
 - 会话列表线性扫描；几千个会话内可接受；
 - 压缩前估算 token（O(messages)）；
 - Web 每次事件重新拉投影；消息很多时是全量渲染（当前规模足够）。

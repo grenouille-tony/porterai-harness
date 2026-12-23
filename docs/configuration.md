@@ -66,7 +66,7 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
 | `sandbox` | `workspace-write` | `read-only` / `workspace-write` / `danger-full-access` |
 | `approval` | `auto` | `auto`：按策略问；`strict`：所有变更类调用都问；`off`：所有 ask 直接拒绝 |
 | `approvalTimeoutMs` | `300000` | 审批超时（超时视为拒绝） |
-| `maxSteps` | `40` | 单轮最大步数 |
+| `maxSteps` | `80` | 单轮最大步数；最后一步是只收尾、不调用工具的 finalization 步骤；可在 Web「运行设置」或配置中修改 |
 | `maxParallelToolCalls` | `4` | 单个并行组上限 |
 | `toolTimeoutMs` | `120000` | 单次工具执行超时 |
 | `spillMaxChars` | `12000` | 超过多少字符的结果落盘 |
@@ -86,13 +86,25 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
   "compaction": {
     "enabled": true,
     "maxContextTokens": 60000,
+    "contextWindowTokens": 1048576,
     "keepTail": 8,
-    "reserveTokens": 8000
+    "reserveTokens": 8000,
+    "pruneToolResults": true,
+    "toolResultPruneThresholdChars": 8192,
+    "toolResultPruneHeadChars": 4096,
+    "toolResultPruneTailChars": 1024
   }
 }
 ```
 
-触发：估算 token > `maxContextTokens - reserveTokens`。
+生效窗口：优先使用 `contextWindowTokens`；没有显式设置时，`deepseek-flash` / `deepseek-v4-pro`
+使用已知的 1,048,576 token 窗口；其他模型回退到 `maxContextTokens`（默认 60,000）。
+`maxContextTokens` 保留为兼容/未知模型兜底。
+
+触发：估算 token > 生效窗口 - `reserveTokens`。
+触发压缩后先把超过 `toolResultPruneThresholdChars` 的工具结果裁剪为
+`toolResultPruneHeadChars` + 标记 + `toolResultPruneTailChars`，再用重新计算后的上下文决定是否需要摘要；
+原始工具结果仍保留在 session log 中。
 `keepTail` 按 surface 消息节点数保留。系统提示词永不压。
 
 ### 多智能体

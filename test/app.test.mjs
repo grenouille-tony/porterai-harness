@@ -193,3 +193,84 @@ test('app：mock 适配器无需 API key，且明确标注离线', async () => {
     cleanup()
   }
 })
+
+test('app：达到 maxSteps 时进入只收尾步骤，不使用工具并保留最终回答', async () => {
+  const { config, cleanup } = makeConfig()
+  config.maxSteps = 3
+  const requests = []
+  const adapter = createDynamicAdapter('test', (request) => {
+    requests.push(request)
+    if (request.tools.length === 0) return { text: '收尾答案', toolCalls: [] }
+    return {
+      text: '继续调查',
+      toolCalls: [{
+        id: `call-${requests.length}`,
+        name: 'todo_write',
+        args: { todos: [{ id: '1', content: '继续', status: 'in_progress' }] },
+      }],
+    }
+  })
+  const app = await PorterAI.create(config, { adapterFactory: () => adapter, skipMcp: true })
+  try {
+    const runtime = await app.createSession()
+    try {
+      const result = await runtime.run('完成一个长任务')
+      assert.equal(result.ended.kind, 'max-steps')
+      assert.equal(result.answer, '收尾答案')
+      assert.equal(result.steps, 3)
+      assert.equal(requests.length, 3)
+      assert.equal(requests[0].tools.length > 0, true)
+      assert.equal(requests[2].tools.length, 0)
+      assert.ok(requests[2].messages.some((message) => message.role === 'user' && message.text.includes('步数预算已用尽')))
+      assert.ok(runtime.session.events.some((event) => event.type === 'user/message' && event.data.source === 'finalization'))
+      const lastHeader = runtime.session.events.filter((event) => event.type === 'request/header').at(-1)
+      assert.equal(lastHeader.data.header.tools.length, 0)
+      const view = project(runtime.session, { cwd: config.workspace, createdAt: Date.now() })
+      assert.equal(view.status.endedWith, 'max-steps')
+    } finally {
+      await runtime.close()
+    }
+  } finally {
+    await app.close()
+    cleanup()
+  }
+})
+
+test('app：maxSteps 收尾模型仍试图调用工具时不会执行，并返回非空兜底答案', async () => {
+  const { config, cleanup } = makeConfig()
+  config.maxSteps = 2
+  let calls = 0
+  const adapter = createDynamicAdapter('test', (request) => {
+    calls += 1
+    if (request.tools.length === 0) {
+      return { text: '', toolCalls: [{ id: 'ignored', name: 'todo_write', args: {} }] }
+    }
+    return {
+      text: '继续调查',
+      toolCalls: [{
+        id: `call-${calls}`,
+        name: 'todo_write',
+        args: { todos: [{ id: '1', content: '继续', status: 'in_progress' }] },
+      }],
+    }
+  })
+  const app = await PorterAI.create(config, { adapterFactory: () => adapter, skipMcp: true })
+  try {
+    const runtime = await app.createSession()
+    try {
+      const result = await runtime.run('完成一个长任务')
+      assert.equal(result.ended.kind, 'max-steps')
+      assert.match(result.answer, /已达到最大步数 2/)
+      assert.equal(calls, 2)
+      const toolCalls = runtime.session.events.filter((event) => event.type === 'tool/call')
+      assert.equal(toolCalls.length, 1)
+      const finalAssistant = runtime.session.events.filter((event) => event.type === 'assistant/message').at(-1)
+      assert.equal(finalAssistant.data.toolCalls.length, 0)
+    } finally {
+      await runtime.close()
+    }
+  } finally {
+    await app.close()
+    cleanup()
+  }
+})

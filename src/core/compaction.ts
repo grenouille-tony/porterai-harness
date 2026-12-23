@@ -2,6 +2,7 @@
  * PorterAI Harness · 上下文压缩
  *
  * 顺序是契约，不能乱：
+ *   compaction/prune                         压缩前裁剪超大工具结果（log-only）
  *   compaction/start                         拿锁（log-only）
  *   compaction/summary                       摘要 + 被遮蔽范围 + 影子 token + 谁写的（log-only）
  *   user/message {source: compact-checkpoint} 紧邻被遮蔽区间，带 replace
@@ -27,6 +28,14 @@ export type Summarizer = (messages: readonly Message[]) => Promise<string>
 export interface CompactionOptions {
   /** 上下文窗口预算（token） */
   maxTokens: number
+  /** 是否在真正摘要前先裁剪过大的工具结果（默认 true） */
+  pruneToolResults?: boolean
+  /** 单个工具结果超过多少字符就裁剪 */
+  toolResultPruneThresholdChars?: number
+  /** 裁剪时保留的开头字符数 */
+  toolResultPruneHeadChars?: number
+  /** 裁剪时保留的结尾字符数 */
+  toolResultPruneTailChars?: number
   /** 保留最近多少个消息节点不压 */
   keepTail: number
   /** 给下一轮请求预留的空间 */
@@ -51,6 +60,84 @@ interface Entry {
   message: Message
 }
 
+const DEFAULT_PRUNE_THRESHOLD = 8_192
+const DEFAULT_PRUNE_HEAD = 4_096
+const DEFAULT_PRUNE_TAIL = 1_024
+const TOOL_RESULT_PRUNE_MARKER = '\n\n[... tool result middle pruned ...]\n\n'
+
+function collectEntries(session: SessionLog): Entry[] {
+  const entries: Entry[] = []
+  for (const seq of session.surfaceNodes()) {
+    const event = session.eventAt(seq)
+    if (event === undefined) continue
+    const message = session.deriveEventMessage(event)
+    if (message !== null) entries.push({ seq, event, message })
+  }
+  return entries
+}
+
+function pruneToolResultContent(text: string, options: CompactionOptions): string | null {
+  const threshold = options.toolResultPruneThresholdChars ?? DEFAULT_PRUNE_THRESHOLD
+  const chars = Array.from(text)
+  if (chars.length <= threshold) return null
+
+  const markerChars = Array.from(TOOL_RESULT_PRUNE_MARKER).length
+  let head = Math.min(options.toolResultPruneHeadChars ?? DEFAULT_PRUNE_HEAD, threshold)
+  let tail = Math.min(options.toolResultPruneTailChars ?? DEFAULT_PRUNE_TAIL, threshold)
+  if (head + markerChars + tail > threshold) {
+    const available = threshold - markerChars
+    if (available <= 0) return chars.slice(0, threshold).join('')
+    head = Math.min(head, available)
+    tail = Math.min(tail, Math.max(0, available - head))
+  }
+  return `${chars.slice(0, head).join('')}${TOOL_RESULT_PRUNE_MARKER}${
+    tail > 0 ? chars.slice(chars.length - tail).join('') : ''
+  }`
+}
+
+function pruneLargeToolResults(session: SessionLog, options: CompactionOptions): {
+  prunedSeqs: number[]
+  beforeChars: number
+  afterChars: number
+} {
+  const threshold = options.toolResultPruneThresholdChars ?? DEFAULT_PRUNE_THRESHOLD
+  if (options.pruneToolResults === false) return { prunedSeqs: [], beforeChars: 0, afterChars: 0 }
+
+  const targets: Array<{ seq: number; event: Extract<SessionEvent, { type: 'tool/result' }>; content: string; before: number; after: number }> = []
+  for (const seq of session.surfaceNodes()) {
+    const event = session.eventAt(seq)
+    if (event?.type !== 'tool/result') continue
+    const before = Array.from(event.data.content).length
+    if (before <= threshold) continue
+    const content = pruneToolResultContent(event.data.content, options)
+    if (content === null) continue
+    targets.push({ seq, event, content, before, after: Array.from(content).length })
+  }
+  for (const target of targets) {
+    session.append(
+      'tool/result',
+      { ...target.event.data, content: target.content },
+      {
+        surfaceOp: { op: 'replace', startSeq: target.seq, endSeq: target.seq },
+        sourceEventSeqs: [target.seq],
+      },
+    )
+  }
+  if (targets.length > 0) {
+    session.append('compaction/prune', {
+      thresholdChars: threshold,
+      prunedSeqs: targets.map((target) => target.seq),
+      beforeChars: targets.reduce((total, target) => total + target.before, 0),
+      afterChars: targets.reduce((total, target) => total + target.after, 0),
+    })
+  }
+  return {
+    prunedSeqs: targets.map((target) => target.seq),
+    beforeChars: targets.reduce((total, target) => total + target.before, 0),
+    afterChars: targets.reduce((total, target) => total + target.after, 0),
+  }
+}
+
 /** 触发阈值：超过 `maxTokens - reserveTokens` 就压。 */
 export function shouldCompact(messages: readonly Message[], options: Pick<CompactionOptions, 'maxTokens' | 'reserveTokens'>): boolean {
   return estimateMessagesTokens(messages) > Math.max(1, options.maxTokens - options.reserveTokens)
@@ -64,16 +151,17 @@ export async function compactIfNeeded(
   session: SessionLog,
   options: CompactionOptions,
 ): Promise<CompactionRecord | null> {
-  const entries: Entry[] = []
-  for (const seq of session.surfaceNodes()) {
-    const event = session.eventAt(seq)
-    if (event === undefined) continue
-    const message = session.deriveEventMessage(event)
-    if (message !== null) entries.push({ seq, event, message })
-  }
-  const beforeMessages = entries.map((entry) => entry.message)
-  const beforeTokens = estimateMessagesTokens(beforeMessages)
+  let entries = collectEntries(session)
+  let beforeMessages = entries.map((entry) => entry.message)
   if (!shouldCompact(beforeMessages, options)) return null
+
+  const pruned = pruneLargeToolResults(session, options)
+  if (pruned.prunedSeqs.length > 0) {
+    entries = collectEntries(session)
+    beforeMessages = entries.map((entry) => entry.message)
+    if (!shouldCompact(beforeMessages, options)) return null
+  }
+  const beforeTokens = estimateMessagesTokens(beforeMessages)
 
   // 系统提示词节点不压：它是"我是谁"，每轮都要用。
   const start = entries[0]?.event.type === 'system/message' ? 1 : 0

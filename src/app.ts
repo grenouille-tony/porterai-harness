@@ -58,7 +58,13 @@ export interface CapabilityReport {
   plugins: Array<{ name: string; description?: string }>
   mcp: Array<{ name: string; tools: string[]; ok: boolean; error?: string }>
   memory: { enabled: boolean; docs: number; terms: number }
-  compaction: { enabled: boolean; maxContextTokens: number; keepTail: number }
+  compaction: {
+    enabled: boolean
+    maxContextTokens: number
+    contextWindowTokens?: number
+    keepTail: number
+    pruneToolResults: boolean
+  }
   multiAgent: { enabled: boolean; maxConcurrent: number; maxDepth: number }
 }
 
@@ -291,7 +297,11 @@ export class PorterAI {
       compaction: {
         enabled: this.config.compaction.enabled,
         maxContextTokens: this.config.compaction.maxContextTokens,
+        ...(this.config.compaction.contextWindowTokens === undefined
+          ? {}
+          : { contextWindowTokens: this.config.compaction.contextWindowTokens }),
         keepTail: this.config.compaction.keepTail,
+        pruneToolResults: this.config.compaction.pruneToolResults,
       },
       multiAgent: { ...this.config.multiAgent },
     }

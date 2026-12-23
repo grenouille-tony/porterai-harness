@@ -99,11 +99,13 @@ Invoke-RestMethod -Method Post http://127.0.0.1:5678/api/settings `
     "workspace":"D:\\my-project",
     "sandbox":"workspace-write",
     "approval":"auto",
+    "maxSteps":80,
     "apiKey":"sk-..."
   }'
 ```
 
 运行中的会话存在时返回 409；成功后服务会用新配置重建并关闭旧的 SSE 连接，前端应刷新页面。
+`maxSteps` 可省略（保持当前值）；必须是正整数。修改后会写入项目配置。
 `apiKey` 可省略（保持现有凭据）；永远不会从 `/api/config` 返回完整值。
 
 ### 新建会话并运行

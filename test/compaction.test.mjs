@@ -106,3 +106,49 @@ test('压缩：模板摘要器离线可用且包含关键信息', async () => {
   assert.match(summary, /read_file/)
   assert.match(summary, /失败记录/)
 })
+
+test('压缩：触发前先裁剪超大工具结果，保留原始日志并避免不必要的摘要', async () => {
+  const session = SessionLog.create('s-compact-prune')
+  session.append('system/message', { text: 'SYSTEM' })
+  session.append('user/message', { text: '任务', source: 'user' })
+  session.append('assistant/message', {
+    text: '',
+    toolCalls: [{ id: 'c1', name: 'read_file', args: { path: 'big.txt' } }],
+  })
+  const original = 'A'.repeat(2_000)
+  const originalResult = session.append('tool/result', {
+    turn: 1,
+    step: 1,
+    callId: 'c1',
+    name: 'read_file',
+    content: original,
+    isError: false,
+  })
+
+  const record = await compactIfNeeded(session, {
+    maxTokens: 200,
+    keepTail: 2,
+    reserveTokens: 0,
+    summarize: async () => '不应生成压缩摘要',
+    provider: 'test',
+    model: 'test',
+    pruneToolResults: true,
+    toolResultPruneThresholdChars: 200,
+    toolResultPruneHeadChars: 20,
+    toolResultPruneTailChars: 20,
+  })
+  assert.equal(record, null)
+
+  const results = session.events.filter((event) => event.type === 'tool/result')
+  assert.equal(results.length, 2)
+  assert.equal(results[0].data.content, original)
+  assert.match(results[1].data.content, /tool result middle pruned/)
+  assert.ok(results[1].data.content.length < original.length)
+  const pruneEvent = session.events.find((event) => event.type === 'compaction/prune')
+  assert.ok(pruneEvent !== undefined)
+  assert.deepEqual(pruneEvent.data.prunedSeqs, [originalResult.seq])
+  const visible = session.deriveMessages()
+  const visibleResult = visible.find((message) => message.role === 'tool')
+  assert.ok(visibleResult !== undefined)
+  assert.match(visibleResult.text, /tool result middle pruned/)
+})

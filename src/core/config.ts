@@ -17,6 +17,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { HarnessError } from './errors.js'
 import { parseSandboxMode, type SandboxMode } from '../security/sandbox.js'
+import { knownModelContextWindow } from '../llm/model-info.js'
 
 export type ApprovalMode = 'auto' | 'strict' | 'off'
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
@@ -52,8 +53,13 @@ export interface ConfigFile {
   compaction?: {
     enabled?: boolean
     maxContextTokens?: number
+    contextWindowTokens?: number
     keepTail?: number
     reserveTokens?: number
+    pruneToolResults?: boolean
+    toolResultPruneThresholdChars?: number
+    toolResultPruneHeadChars?: number
+    toolResultPruneTailChars?: number
   }
   multiAgent?: {
     enabled?: boolean
@@ -102,8 +108,13 @@ export interface HarnessConfig {
   compaction: {
     enabled: boolean
     maxContextTokens: number
+    contextWindowTokens?: number
     keepTail: number
     reserveTokens: number
+    pruneToolResults: boolean
+    toolResultPruneThresholdChars: number
+    toolResultPruneHeadChars: number
+    toolResultPruneTailChars: number
   }
   multiAgent: { enabled: boolean; maxConcurrent: number; maxDepth: number }
   memory: { enabled: boolean }
@@ -152,7 +163,7 @@ const DEFAULTS = {
   sandbox: 'workspace-write' as SandboxMode,
   approval: 'auto' as ApprovalMode,
   approvalTimeoutMs: 300_000,
-  maxSteps: 40,
+  maxSteps: 80,
   maxParallelToolCalls: 4,
   toolTimeoutMs: 120_000,
   spillMaxChars: 12_000,
@@ -163,6 +174,10 @@ const DEFAULTS = {
     maxContextTokens: 60_000,
     keepTail: 8,
     reserveTokens: 8_000,
+    pruneToolResults: true,
+    toolResultPruneThresholdChars: 8_192,
+    toolResultPruneHeadChars: 4_096,
+    toolResultPruneTailChars: 1_024,
   },
   multiAgent: { enabled: true, maxConcurrent: 4, maxDepth: 2 },
   memory: { enabled: true },
@@ -438,14 +453,26 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
 
   const skillsDirs = (file.skillsDirs ?? ['skills']).map((dir) => resolve(configDir, dir))
   const stateDir = resolve(process.env.PORTERAI_STATE_DIR ?? join(workspace, '.porterai'))
+  const provider = String(file.provider ?? DEFAULTS.provider)
+  const model = String(file.model ?? DEFAULTS.model)
+  const knownContextWindow = knownModelContextWindow(provider, model)
+  const contextWindowTokens =
+    file.compaction?.contextWindowTokens === undefined
+      ? knownContextWindow
+      : positiveInt(
+          file.compaction.contextWindowTokens,
+          knownContextWindow ?? DEFAULTS.compaction.maxContextTokens,
+          'compaction.contextWindowTokens',
+          warnings,
+        )
 
   const config: HarnessConfig = {
     workspace,
     stateDir,
     ...(configPath === undefined ? {} : { configPath }),
     configSources: sources,
-    provider: String(file.provider ?? DEFAULTS.provider),
-    model: String(file.model ?? DEFAULTS.model),
+    provider,
+    model,
     baseUrl: String(file.baseUrl ?? DEFAULTS.baseUrl).replace(/\/+$/, ''),
     apiKey: String(file.apiKey ?? ''),
     apiKeyEnv: String(file.apiKeyEnv ?? DEFAULTS.apiKeyEnv),
@@ -477,11 +504,31 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
         'compaction.maxContextTokens',
         warnings,
       ),
+      ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
       keepTail: positiveInt(file.compaction?.keepTail, DEFAULTS.compaction.keepTail, 'compaction.keepTail', warnings),
       reserveTokens: positiveInt(
         file.compaction?.reserveTokens,
         DEFAULTS.compaction.reserveTokens,
         'compaction.reserveTokens',
+        warnings,
+      ),
+      pruneToolResults: file.compaction?.pruneToolResults ?? DEFAULTS.compaction.pruneToolResults,
+      toolResultPruneThresholdChars: positiveInt(
+        file.compaction?.toolResultPruneThresholdChars,
+        DEFAULTS.compaction.toolResultPruneThresholdChars,
+        'compaction.toolResultPruneThresholdChars',
+        warnings,
+      ),
+      toolResultPruneHeadChars: positiveInt(
+        file.compaction?.toolResultPruneHeadChars,
+        DEFAULTS.compaction.toolResultPruneHeadChars,
+        'compaction.toolResultPruneHeadChars',
+        warnings,
+      ),
+      toolResultPruneTailChars: positiveInt(
+        file.compaction?.toolResultPruneTailChars,
+        DEFAULTS.compaction.toolResultPruneTailChars,
+        'compaction.toolResultPruneTailChars',
         warnings,
       ),
     },

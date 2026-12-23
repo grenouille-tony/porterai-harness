@@ -31,6 +31,14 @@ import { planGroups, runGroups } from './concurrency.js'
 import { HarnessError } from './errors.js'
 import { estimateMessagesTokens } from './tokens.js'
 
+const FINALIZATION_NOTE = (maxSteps: number): string =>
+  `本轮步数预算已用尽（这是最后一轮收尾，共 ${maxSteps} 步）。` +
+  '不要再调用任何工具或继续调查；请基于已有证据直接给出最终回答。' +
+  '如果任务已完成，说明修改和验证结果；如果尚未完成，请明确说明已完成部分、阻塞原因和下一步。'
+
+const FINALIZATION_FALLBACK = (maxSteps: number): string =>
+  `已达到最大步数 ${maxSteps}，模型没有生成本轮最终回答。请查看轨迹中的已有结果，继续任务或调整 maxSteps 后重试。`
+
 export interface LoopHooks {
   onStep?(turn: number, step: number): void
   onAssistantDelta?(delta: string): void
@@ -204,6 +212,22 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         if (compacted !== null) hooks.onCompaction?.(compacted)
       }
 
+      const finalization = step === options.maxSteps
+      if (finalization) {
+        record('user/message', { text: FINALIZATION_NOTE(options.maxSteps), source: 'finalization' })
+        const finalHeader: RequestHeaderSnapshot = { ...requestHeader, tools: [] }
+        const previousHeaderNow = lastRequestHeaderEvent(session)
+        if (
+          previousHeaderNow === undefined ||
+          JSON.stringify(previousHeaderNow.data.header) !== JSON.stringify(finalHeader)
+        ) {
+          headerSeq = record('request/header', {
+            header: finalHeader,
+            reason: previousHeaderNow === undefined ? 'initial' : 'change',
+          }).seq
+        }
+      }
+
       // ④ 调模型（流式增量是瞬态的，不进日志）。
       const messages = session.deriveMessages()
       record('request', {
@@ -214,7 +238,7 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         headerSeq,
       })
       const response = await options.adapter.call(
-        { messages, tools: specs },
+        { messages, tools: finalization ? [] : specs },
         {
           ...(options.signal === undefined ? {} : { signal: options.signal }),
           ...(hooks.onAssistantDelta === undefined ? {} : { onTextDelta: hooks.onAssistantDelta }),
@@ -232,15 +256,27 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         usage.estimated = true
       }
 
+      const answer = finalization
+        ? (response.text.trim() === '' ? FINALIZATION_FALLBACK(options.maxSteps) : response.text)
+        : response.text
+      const assistantToolCalls = finalization ? [] : response.toolCalls
       record('assistant/message', {
-        text: response.text,
+        text: answer,
         ...(response.reasoning === undefined || response.reasoning === ''
           ? {}
           : { reasoning: response.reasoning }),
-        toolCalls: response.toolCalls,
+        toolCalls: assistantToolCalls,
         ...(response.usage === undefined ? {} : { usage: response.usage }),
         ...(response.model === undefined ? {} : { model: response.model }),
       })
+
+      if (finalization) {
+        record('step/end', { turn, step })
+        stepOpen = false
+        const reason: TurnEndReason = { kind: 'max-steps' }
+        record('turn/end', { turn, reason })
+        return { turn, answer, steps: step, ended: reason, usage }
+      }
 
       if (response.toolCalls.length === 0) {
         record('step/end', { turn, step })
@@ -322,9 +358,15 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
       }
     }
 
-    const reason: TurnEndReason = { kind: 'aborted', reason: 'max-steps' }
+    const reason: TurnEndReason = { kind: 'max-steps' }
     record('turn/end', { turn, reason })
-    return { turn, answer: '', steps: options.maxSteps, ended: reason, usage }
+    return {
+      turn,
+      answer: FINALIZATION_FALLBACK(options.maxSteps),
+      steps: options.maxSteps,
+      ended: reason,
+      usage,
+    }
   } catch (error) {
     if (stepOpen) record('step/end', { turn, step })
     if (error instanceof HarnessError && error.code === 'LLM_ABORTED') {

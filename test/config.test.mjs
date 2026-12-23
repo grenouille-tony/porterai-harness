@@ -19,7 +19,35 @@ test('配置：默认值安全（workspace-write / 本地 server / deepseek）',
     assert.equal(loaded.config.approval, 'auto')
     assert.equal(loaded.config.server.host, '127.0.0.1')
     assert.equal(loaded.config.compaction.enabled, true)
+    assert.equal(loaded.config.maxSteps, 80)
+    assert.equal(loaded.config.compaction.pruneToolResults, true)
     assert.equal(loaded.config.workspace, dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('配置：已知模型使用实际上下文窗口，显式值可以覆盖', () => {
+  const dir = tempDir()
+  try {
+    writeFileSync(
+      join(dir, 'porterai.config.json'),
+      JSON.stringify({ model: 'deepseek-flash', compaction: { maxContextTokens: 60000 } }),
+    )
+    const known = loadConfig({ cwd: dir, isolated: true })
+    assert.equal(known.config.compaction.maxContextTokens, 60000)
+    assert.equal(known.config.compaction.contextWindowTokens, 1_048_576)
+
+    writeFileSync(
+      join(dir, 'porterai.config.json'),
+      JSON.stringify({
+        model: 'deepseek-flash',
+        compaction: { contextWindowTokens: 250000, toolResultPruneThresholdChars: 4096 },
+      }),
+    )
+    const overridden = loadConfig({ cwd: dir, isolated: true })
+    assert.equal(overridden.config.compaction.contextWindowTokens, 250000)
+    assert.equal(overridden.config.compaction.toolResultPruneThresholdChars, 4096)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -328,9 +328,13 @@ function compactOptions(
   adapter: ReturnType<PorterAI['createAdapter']>,
 ): CompactionOptions {
   return {
-    maxTokens: app.config.compaction.maxContextTokens,
+    maxTokens: app.config.compaction.contextWindowTokens ?? app.config.compaction.maxContextTokens,
     keepTail: app.config.compaction.keepTail,
     reserveTokens: app.config.compaction.reserveTokens,
+    pruneToolResults: app.config.compaction.pruneToolResults,
+    toolResultPruneThresholdChars: app.config.compaction.toolResultPruneThresholdChars,
+    toolResultPruneHeadChars: app.config.compaction.toolResultPruneHeadChars,
+    toolResultPruneTailChars: app.config.compaction.toolResultPruneTailChars,
     provider: app.config.provider,
     model: app.config.model,
     summarize: async (messages: readonly Message[]): Promise<string> => {
@@ -339,8 +343,11 @@ function compactOptions(
         {
           role: 'system',
           text:
-            '你是一个对话压缩器。把给定对话压成一段简洁摘要，只保留：用户目标、已确认的事实、' +
-            '失败的尝试与原因、尚未完成的下一步。不要编造。',
+            '你是一个对话压缩器。把给定对话压成一段可继续执行任务的摘要，优先保留：' +
+            '当前用户任务与约束、当前进行到的阶段、已确认的源码文件和路径、已经完成或尚未完成的修改、' +
+            '失败的尝试与原因、尚未完成的下一步和验证命令。' +
+            '如果输入里已有更早的摘要，要合并仍然有效的目标、文件、结论和下一步，不要丢掉。' +
+            '不要编造未出现的文件或结果；不要把长期背景写成当前任务。',
         },
         ...messages.map((message) => flattenMessage(message)),
         { role: 'user', text: '请输出摘要。' },

@@ -17,6 +17,7 @@ import type { ToolCall, ToolSpec, TokenUsage } from './types.js'
 export type TurnEndReason =
   | { kind: 'completed' }
   | { kind: 'max-tokens' }
+  | { kind: 'max-steps' }
   | { kind: 'error'; message: string; code?: string }
   | { kind: 'aborted'; reason: string }
   | { kind: 'interrupted' }
@@ -28,6 +29,7 @@ export type MessageSource =
   | 'compact-checkpoint'
   | 'job-notice'
   | 'goal-round'
+  | 'finalization'
   | 'system'
 
 /** 消息如何进入 surface。`replace` 的区间是**消息节点的 seq**，两端都包含。 */
@@ -125,8 +127,14 @@ export interface SessionEventMap {
   'approval/requested': ApprovalSummary
   'approval/decided': { approvalId: string; approved: boolean; by: string }
 
-  /* ── 压缩：两条 log-only + 一条替换消息 + 一条结束 ───────────────────── */
+  /* ── 压缩：裁剪/开始/摘要/结束 log-only + 一条替换消息 ───────────────── */
   'compaction/start': { compactionId: string; turn: number | null }
+  'compaction/prune': {
+    thresholdChars: number
+    prunedSeqs: number[]
+    beforeChars: number
+    afterChars: number
+  }
   'compaction/summary': {
     compactionId: string
     summary: string
@@ -206,6 +214,8 @@ export function describeEvent(event: SessionEvent): string {
       return `${event.data.approved ? '批准' : '拒绝'} ${event.data.approvalId}（${event.data.by}）`
     case 'compaction/start':
       return `compaction ${event.data.compactionId} 开始`
+    case 'compaction/prune':
+      return `裁剪 ${event.data.prunedSeqs.length} 个工具结果（${event.data.beforeChars} → ${event.data.afterChars} 字符）`
     case 'compaction/summary':
       return `摘要 ${event.data.shadowedSeqs.length} 个节点 → 约 ${event.data.shadowedTokenCount} token`
     case 'compaction/end':

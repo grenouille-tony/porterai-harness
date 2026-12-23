@@ -266,7 +266,14 @@ porterai auth <set|status|clear>
   "model": "deepseek-chat",
   "sandbox": "workspace-write",
   "approval": "auto",
-  "compaction": { "enabled": true, "maxContextTokens": 60000, "keepTail": 8 },
+  "maxSteps": 80,
+  "compaction": {
+    "enabled": true,
+    "maxContextTokens": 60000,
+    "contextWindowTokens": 1048576,
+    "keepTail": 8,
+    "pruneToolResults": true
+  },
   "multiAgent": { "enabled": true, "maxConcurrent": 4, "maxDepth": 2 },
   "memory": { "enabled": true },
   "skillsDirs": ["skills"],

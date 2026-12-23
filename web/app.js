@@ -1095,7 +1095,9 @@ function render(view) {
       ? `运行中 · turn ${view.status.turn ?? '-'} · step ${view.status.step ?? '-'}`
       : view.status.endedWith === undefined
         ? '待命'
-        : `已结束 · ${view.status.endedWith}`
+        : view.status.endedWith === 'max-steps'
+          ? '已结束 · max-steps（已收尾）'
+          : `已结束 · ${view.status.endedWith}`
   updateStatusChips()
   renderPlan(view.todos)
 
@@ -1391,8 +1393,9 @@ function updateStatusChips() {
     chip.textContent = status?.turn === undefined ? '运行中' : `运行中 · turn ${status.turn}`
     chip.className = 'chip running'
   } else if (status?.state === 'ended') {
-    chip.textContent = status.endedWith === 'error' ? '出错' : '已完成'
-    chip.className = `chip ${status.endedWith === 'error' ? 'error' : 'done'}`
+    chip.textContent =
+      status.endedWith === 'error' ? '出错' : status.endedWith === 'max-steps' ? '步数用尽' : '已完成'
+    chip.className = `chip ${status.endedWith === 'error' || status.endedWith === 'max-steps' ? 'error' : 'done'}`
   } else {
     chip.textContent = '待命'
     chip.className = 'chip'
@@ -1716,6 +1719,11 @@ async function showSettings() {
         ],
       ]),
     )
+    content.appendChild(
+      settingsGroup('运行限制', [
+        ['单轮最大步数', settingsInput('settings-max-steps', String(config.maxSteps), '例如 80')],
+      ]),
+    )
     content.appendChild(settingsApiKeySection(config))
     content.appendChild(
       settingsNote(
@@ -1849,6 +1857,7 @@ async function saveSettings() {
   const workspace = el('settings-workspace').value.trim()
   const sandbox = el('settings-sandbox').value
   const approval = el('settings-approval').value
+  const maxSteps = Number(el('settings-max-steps').value.trim())
   if (model === '') {
     toast('模型不能为空', 'error')
     return
@@ -1857,7 +1866,11 @@ async function saveSettings() {
     toast('工作区不能为空', 'error')
     return
   }
-  const payload = { provider, model, baseUrl, workspace, sandbox, approval }
+  if (!Number.isInteger(maxSteps) || maxSteps < 1) {
+    toast('单轮最大步数必须是正整数', 'error')
+    return
+  }
+  const payload = { provider, model, baseUrl, workspace, sandbox, approval, maxSteps }
   const apiKey = el('settings-api-key').value.trim()
   if (apiKey !== '') payload.apiKey = apiKey
   button.disabled = true
@@ -1894,7 +1907,12 @@ async function showCapabilities() {
       ['版本', `v${caps.version}`],
     ]))
     content.appendChild(capsSection('参数', [
-      ['压缩', caps.compaction.enabled ? `${caps.compaction.maxContextTokens} token 阈值 / 保留 ${caps.compaction.keepTail}` : '关闭'],
+    [
+      '压缩',
+      caps.compaction.enabled
+        ? `${caps.compaction.contextWindowTokens ?? caps.compaction.maxContextTokens} token 窗口 / 保留 ${caps.compaction.keepTail}${caps.compaction.pruneToolResults ? ' / 先裁剪工具结果' : ''}`
+        : '关闭',
+    ],
       ['多智能体', caps.multiAgent.enabled ? `${caps.multiAgent.maxConcurrent} 并发 / 深度 ${caps.multiAgent.maxDepth}` : '关闭'],
       ['记忆', caps.memory.enabled ? `${caps.memory.docs} 片段 / ${caps.memory.terms} 词条` : '关闭'],
     ]))
@@ -1991,6 +2009,8 @@ function labelForSource(source) {
       return '目标轮次'
     case 'runtime-context':
       return '运行时'
+    case 'finalization':
+      return '步数收尾'
     default:
       return source
   }

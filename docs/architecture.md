@@ -80,7 +80,7 @@ CLI / Web 收到 TurnResult
 | 请求边界 | `request`（requestId、turn/step、headerSeq） | 否（每次模型调用前记录） |
 | 计划 | `todo/updated` | 否 |
 | 审批 | `approval/requested`、`approval/decided` | 否 |
-| 压缩 | `compaction/start`、`compaction/summary`、`compaction/end` | 否 |
+| 压缩 | `compaction/prune`、`compaction/start`、`compaction/summary`、`compaction/end` | 否 |
 | 替换 | 消息事件可带 `surfaceOp: replace` | — |
 
 ### surface 是什么
@@ -161,10 +161,12 @@ lookup → validate → pre waterfall → [approval] → execute(+timeout) → p
 触发条件：
 
 ```text
-估算 token > maxContextTokens - reserveTokens
+估算 token > (contextWindowTokens ?? maxContextTokens) - reserveTokens
 ```
 
 估算：ASCII 约 4 字符/token，CJK 约 1 字符/token（保守高估）。
+已知模型使用实际上下文窗口，未知模型回退到 `maxContextTokens`；触发后先裁剪超大工具结果，
+再决定是否需要摘要。
 切点规则：
 
 1. 系统提示词永不压；

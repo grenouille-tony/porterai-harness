@@ -75,6 +75,7 @@ interface SettingsBody {
   workspace?: string
   sandbox?: string
   approval?: string
+  maxSteps?: number
   apiKey?: string
 }
 
@@ -197,6 +198,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
       apiKeyEnv: config.apiKeyEnv,
       sandbox: config.sandbox,
       approval: config.approval,
+      maxSteps: config.maxSteps,
     })
     writeFileSync(target, `${JSON.stringify(file, null, 2)}\n`, 'utf8')
   }
@@ -245,6 +247,10 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
     if (approval !== 'auto' && approval !== 'strict' && approval !== 'off') {
       throw new HttpError(400, `未知审批模式：${approval}`)
     }
+    const maxSteps = body.maxSteps === undefined ? app.config.maxSteps : Number(body.maxSteps)
+    if (!Number.isInteger(maxSteps) || maxSteps < 1) {
+      throw new HttpError(400, 'maxSteps 必须是正整数')
+    }
     const apiKey =
       typeof body.apiKey === 'string' && body.apiKey.trim() !== '' ? body.apiKey.trim() : undefined
 
@@ -263,7 +269,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
             baseUrl,
             sandbox,
             approval,
-            maxSteps: app.config.maxSteps,
+            maxSteps,
             toolTimeoutMs: app.config.toolTimeoutMs,
             stream: app.config.streaming,
           },
@@ -314,6 +320,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
         baseUrl: app.config.provider === 'mock' ? '' : app.adapterInfo.baseUrl,
         sandbox: app.config.sandbox,
         approval: app.config.approval,
+        maxSteps: app.config.maxSteps,
         apiKeyConfigured: app.config.apiKey !== '',
         apiKeyMasked: maskSecret(app.config.apiKey),
       }

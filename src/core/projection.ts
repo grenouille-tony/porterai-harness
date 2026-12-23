@@ -31,6 +31,7 @@ export type ViewItem =
       args: string
       result: string
       isError: boolean
+      metadata?: Record<string, unknown>
       durationMs?: number
       at: number
     }
@@ -164,6 +165,7 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
           args: truncate(call?.args ?? '', ARGS_LIMIT),
           result: truncate(event.data.content, RESULT_PREVIEW_LIMIT),
           isError: event.data.isError,
+          ...(event.data.metadata === undefined ? {} : { metadata: event.data.metadata }),
           ...(event.data.durationMs === undefined ? {} : { durationMs: event.data.durationMs }),
           at: event.time,
         })

@@ -111,7 +111,7 @@ longrun   目标状态机 / 定时补发 / 跨会话检索
 | `edit_file` | 精确替换，一次可多处 | 必须唯一、不重叠；改前必读 |
 | `list_dir` / `glob` / `grep` | 浏览与检索 | 输出有上限；跳过 `.git`/`node_modules` |
 | `run_cmd` | PowerShell / bash | 危险命令拒绝，敏感命令转审批，超时杀进程树 |
-| `web_search` | 真实互联网搜索 | 默认 DeepSeek Search API；结果去重、数量上限、不可信内容标记 |
+| `web_search` | 真实互联网搜索 | DeepSeek Search API / Tavily；重试、缓存、数量上限、来源卡片 |
 | `web_fetch` | 网页转文本 | SSRF 防护（拒绝私网/回环），大小与超时限制 |
 | `todo_write` | 计划板 | 变化写入 `todo/updated` 事件 |
 | `memory_search` | 跨会话检索证据 | 返回 `sessionId` + 原文片段 |
@@ -155,7 +155,7 @@ porterai capabilities   # 看到 word_count 工具、code-review 技能、echo M
 
 ### 5. 产品化前端与可观测性
 
-- Web UI：会话列表、消息流、「对话 / 轨迹」双视图（系统提示词与工具定义快照、更新差异、上下文注入与替换、思考、工具调用、每步完整模型输入与 HTTP 请求体预览）、可折叠工具卡片、计划进度、流式输出、模型思考过程（`reasoning_content`，模型支持时）、停止、审批弹窗、能力面板、深色/浅色主题、可编辑运行设置（API key/工作区/模型/端点/权限）、Token 用量。
+- Web UI：会话列表、消息流、「对话 / 轨迹」双视图（系统提示词与工具定义快照、更新差异、上下文注入与替换、思考、工具调用、搜索来源卡片、每步完整模型输入与 HTTP 请求体预览）、可折叠工具卡片、计划进度、流式输出、模型思考过程（`reasoning_content`，模型支持时）、停止、审批弹窗、能力面板、深色/浅色主题、可编辑运行设置（API key/工作区/模型/端点/权限/Web 搜索）、Token 用量。
 - 推/拉分离：SSE 只推"有新事件/新 token/审批请求"，渲染数据永远来自 `/api/sessions/:id` 投影。
 - 结构化日志：`.porterai/logs/harness-YYYY-MM-DD.jsonl`（自动脱敏）。
 - `doctor`：Node、目录可写、配置来源、API key、能力装配、会话完整性、daemon 锁，一次查清。
@@ -319,6 +319,7 @@ porterai-harness/
 │  ├─ core/           事件、会话、循环、流水线、提示词、压缩、投影
 │  ├─ llm/            OpenAI 兼容适配器（流式/重试）、离线适配器
 │  ├─ tools/          文件、命令、网页、计划、记忆、技能工具
+│  ├─ web/            搜索/抓取 service 与 provider（DeepSeek、Tavily、HTTP fetch）
 │  ├─ security/       沙箱、观测门禁、策略、审批、脱敏、落盘
 │  ├─ ext/            注册表、插件、技能、MCP 客户端/桥接
 │  ├─ multi/          后台任务、子代理、workflow、多智能体工具

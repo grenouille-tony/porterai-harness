@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PorterAI } from '../dist/app.js'
 import { createMockAdapter } from '../dist/llm/mock.js'
 import { startServer } from '../dist/server/server.js'
@@ -115,6 +118,56 @@ test('server：token 鉴权（无 token → 401，有 token → 200）', async (
     await server.close()
     await app.close()
     cleanup()
+  }
+})
+
+test('server：Web 设置可保存并立即应用搜索 provider', async () => {
+  const { config, cleanup } = makeConfig()
+  const home = mkdtempSync(join(tmpdir(), 'porterai-home-'))
+  const previousHome = process.env.PORTERAI_HOME
+  const previousKey = process.env.PORTERAI_TEST_SEARCH_KEY
+  process.env.PORTERAI_HOME = home
+  process.env.PORTERAI_TEST_SEARCH_KEY = 'search-secret'
+  config.server = { host: '127.0.0.1', port: 0 }
+  const app = await PorterAI.create(config, { adapterFactory: () => createMockAdapter(), skipMcp: true })
+  const server = await startServer(app, { port: 0, idleReleaseMs: 0 })
+  const base = `http://127.0.0.1:${server.port}`
+  try {
+    const response = await fetch(`${base}/api/settings`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        webSearch: {
+          enabled: true,
+          provider: 'tavily',
+          baseUrl: 'https://api.tavily.com',
+          apiKeyEnv: 'PORTERAI_TEST_SEARCH_KEY',
+          count: 5,
+          maxQueries: 3,
+          requestsPerSecond: 2,
+        },
+      }),
+    })
+    assert.equal(response.status, 200)
+    const saved = await response.json()
+    assert.equal(saved.ok, true)
+    const cfg = await (await fetch(`${base}/api/config`)).json()
+    assert.equal(cfg.web.search.provider, 'tavily')
+    assert.equal(cfg.web.search.count, 5)
+    assert.equal(cfg.web.search.maxQueries, 3)
+    assert.equal(cfg.webSearchReady, true)
+    const caps = await (await fetch(`${base}/api/capabilities`)).json()
+    assert.equal(caps.webSearch.provider, 'tavily')
+    assert.equal(caps.webSearch.ready, true)
+  } finally {
+    await server.close()
+    await app.close()
+    cleanup()
+    if (previousHome === undefined) delete process.env.PORTERAI_HOME
+    else process.env.PORTERAI_HOME = previousHome
+    if (previousKey === undefined) delete process.env.PORTERAI_TEST_SEARCH_KEY
+    else process.env.PORTERAI_TEST_SEARCH_KEY = previousKey
+    rmSync(home, { recursive: true, force: true })
   }
 })
 

@@ -16,6 +16,7 @@ import type { TodoBoard } from '../core/todo.js'
 import type { Observations } from '../security/observation.js'
 import type { SandboxMode } from '../security/sandbox.js'
 import type { WebSearchProvider } from '../web/types.js'
+import type { WebService } from '../web/service.js'
 
 export class ToolFailure extends Error {
   readonly code: string
@@ -67,6 +68,10 @@ export interface ToolContext {
   goal?: GoalHandle
   /** 可选的共享搜索 provider；没有时 web_search 会按当前配置临时创建 */
   webSearch?: WebSearchProvider
+  /** 共享 web 服务；没有时工具会按当前配置临时创建 provider */
+  web?: WebService
+  /** 当前轮最近的用户任务，供搜索等工具作为原始问题上下文 */
+  latestUserQuestion?: string
 }
 
 export type ToolCategory = 'fs' | 'shell' | 'web' | 'agent' | 'memory' | 'plan' | 'mcp' | 'other'
@@ -85,7 +90,12 @@ export interface ToolDefinition {
   category?: ToolCategory
   /** 工具可见时随请求注入的系统提示词段落（DSH/Pi 风格：工具拥有自己的 guidance）。 */
   promptSections?: readonly PromptSection[]
-  execute(args: Record<string, unknown>, ctx: ToolContext): Promise<string>
+  execute(args: Record<string, unknown>, ctx: ToolContext): Promise<string | ToolOutput>
+}
+
+export interface ToolOutput {
+  content: string
+  metadata?: Record<string, unknown>
 }
 
 export interface ToolSpec {

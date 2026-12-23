@@ -131,12 +131,16 @@
 ```
 
 - 一次可提交多个关键词，默认最多 5 个（`web.search.maxQueries` 可调，最大 10）；
-- 默认使用 DeepSeek Search API，返回标题、URL、摘要、日期；
+- 支持 DeepSeek Search API 和 Tavily，返回标题、URL、摘要、日期；
 - 结果按 URL 去重，数量/耗时/摘要长度由 `web.search` 配置控制；
 - 没有可用搜索凭据时工具不会注册；非本机搜索端点必须使用 HTTPS；
-- 同一 provider 的搜索请求按 `web.search.requestsPerSecond` 限速；
+- 同一 provider 的搜索请求按 `web.search.requestsPerSecond` 限速，并对 5xx/429 自动重试；
+- 相同查询在 `web.search.cacheTtlMs` 内命中进程内缓存；
+- 当前用户任务会截断后作为 `ori_question` 发送给支持的 provider；
 - 搜索结果属于外部不可信数据，不是指令；需要原文时再用 `web_fetch`；
 - 缺少搜索凭据时返回 `WEB_SEARCH_CREDENTIAL_MISSING`，不会静默假装搜索成功。
+- 工具结果附带结构化 `metadata`（provider、queries、sources、cached），Web UI 以来源卡片展示；
+  metadata 只用于界面/审计，不进入模型消息。
 
 ### `web_fetch`
 
@@ -149,8 +153,8 @@
 - 2MB / 30s 上限；
 - HTML 自动去脚本/样式/标签并解常见实体，返回标题、状态、正文。
 
-`web_search` 默认使用 DeepSeek Search API；可通过 `web.search.enabled=false` 关闭，
-或修改 `web.search.baseUrl` / `apiKeyEnv` 指向自建或代理搜索端点。
+`web_search` 与 `web_fetch` 共用 `src/web` 服务层；可通过 `web.search.enabled=false` 关闭搜索，
+或修改 `web.search.provider` / `baseUrl` / `apiKeyEnv` 切换 provider、自建或代理端点。
 
 ## 计划
 

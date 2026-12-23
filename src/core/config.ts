@@ -41,11 +41,16 @@ export interface WebSearchConfigFile {
   requestsPerSecond?: number
   timeoutMs?: number
   summaryMaxChars?: number
+  maxRetries?: number
+  retryDelayMs?: number
+  cacheTtlMs?: number
 }
+
+export type WebSearchProviderId = 'deepseek-search-api' | 'tavily'
 
 export interface WebSearchConfig {
   enabled: boolean
-  provider: 'deepseek-search-api'
+  provider: WebSearchProviderId
   baseUrl: string
   apiKeyEnv: string
   count: number
@@ -53,6 +58,9 @@ export interface WebSearchConfig {
   requestsPerSecond: number
   timeoutMs: number
   summaryMaxChars: number
+  maxRetries: number
+  retryDelayMs: number
+  cacheTtlMs: number
 }
 
 export interface ConfigFile {
@@ -180,6 +188,17 @@ export interface LoadedConfig {
   sources: string[]
 }
 
+export const WEB_SEARCH_PROVIDER_DEFAULTS: Record<WebSearchProviderId, { baseUrl: string; apiKeyEnv: string }> = {
+  'deepseek-search-api': {
+    baseUrl: 'https://api.deepseek.com/v1/tools',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+  },
+  tavily: {
+    baseUrl: 'https://api.tavily.com',
+    apiKeyEnv: 'TAVILY_API_KEY',
+  },
+}
+
 const DEFAULTS = {
   provider: 'deepseek',
   model: 'deepseek-chat',
@@ -218,6 +237,9 @@ const DEFAULTS = {
       requestsPerSecond: 5,
       timeoutMs: 30_000,
       summaryMaxChars: 800,
+      maxRetries: 2,
+      retryDelayMs: 500,
+      cacheTtlMs: 300_000,
     },
   },
   multiAgent: { enabled: true, maxConcurrent: 4, maxDepth: 2 },
@@ -406,6 +428,7 @@ export function resolveWebSearchApiKey(config: HarnessConfig): string {
   const fromEnv = process.env[config.web.search.apiKeyEnv]
   if (fromEnv !== undefined && fromEnv !== '') return fromEnv
   if (
+    config.web.search.provider === 'deepseek-search-api' &&
     config.provider.toLowerCase() === 'deepseek' &&
     config.web.search.apiKeyEnv === config.apiKeyEnv &&
     config.apiKey !== ''
@@ -531,10 +554,11 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
         )
   const searchConfig = file.web?.search
   const searchProvider = String(searchConfig?.provider ?? DEFAULTS.web.search.provider)
-  if (searchProvider !== 'deepseek-search-api') {
+  if (searchProvider !== 'deepseek-search-api' && searchProvider !== 'tavily') {
     throw new HarnessError('CONFIG_INVALID', `未知 web.search.provider：${searchProvider}`)
   }
-  const searchBaseUrl = String(searchConfig?.baseUrl ?? DEFAULTS.web.search.baseUrl).replace(/\/+$/, '')
+  const searchProviderDefaults = WEB_SEARCH_PROVIDER_DEFAULTS[searchProvider]
+  const searchBaseUrl = String(searchConfig?.baseUrl ?? searchProviderDefaults.baseUrl).replace(/\/+$/, '')
   let parsedSearchUrl: URL
   try {
     parsedSearchUrl = new URL(searchBaseUrl)
@@ -551,7 +575,7 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
       `web.search.baseUrl 非本机地址必须使用 https://（当前：${searchBaseUrl}）`,
     )
   }
-  const searchApiKeyEnv = String(searchConfig?.apiKeyEnv ?? DEFAULTS.web.search.apiKeyEnv).trim()
+  const searchApiKeyEnv = String(searchConfig?.apiKeyEnv ?? searchProviderDefaults.apiKeyEnv).trim()
   if (searchApiKeyEnv === '') {
     throw new HarnessError('CONFIG_INVALID', 'web.search.apiKeyEnv 不能为空')
   }
@@ -666,6 +690,24 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
           searchConfig?.summaryMaxChars,
           DEFAULTS.web.search.summaryMaxChars,
           'web.search.summaryMaxChars',
+          warnings,
+        ),
+        maxRetries: positiveInt(
+          searchConfig?.maxRetries,
+          DEFAULTS.web.search.maxRetries,
+          'web.search.maxRetries',
+          warnings,
+        ),
+        retryDelayMs: positiveInt(
+          searchConfig?.retryDelayMs,
+          DEFAULTS.web.search.retryDelayMs,
+          'web.search.retryDelayMs',
+          warnings,
+        ),
+        cacheTtlMs: positiveInt(
+          searchConfig?.cacheTtlMs,
+          DEFAULTS.web.search.cacheTtlMs,
+          'web.search.cacheTtlMs',
           warnings,
         ),
       },

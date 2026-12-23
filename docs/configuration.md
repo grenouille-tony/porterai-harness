@@ -147,7 +147,10 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
       "maxQueries": 5,
       "requestsPerSecond": 5,
       "timeoutMs": 30000,
-      "summaryMaxChars": 800
+      "summaryMaxChars": 800,
+      "maxRetries": 2,
+      "retryDelayMs": 500,
+      "cacheTtlMs": 300000
     }
   }
 }
@@ -155,10 +158,14 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
 
 - `enabled=false` 时不注册 `web_search`；
 - 没有可用搜索凭据时也不注册 `web_search`，`/api/config` 的 `webSearchReady=false`；
-- 搜索凭据默认读取 `DEEPSEEK_API_KEY`，与聊天模型 provider 可独立配置；
+- `provider` 支持 `deepseek-search-api`（默认）和 `tavily`；切换后默认端点/凭据变量分别为
+  `https://api.deepseek.com/v1/tools` + `DEEPSEEK_API_KEY`、`https://api.tavily.com` + `TAVILY_API_KEY`；
+- 搜索凭据默认读取对应 provider 的环境变量，与聊天模型 provider 可独立配置；
 - 非本机搜索地址必须使用 `https://`，本机 loopback 才允许 `http://`；
 - `maxQueries` 最大为 10，并同步限制工具 schema；
 - `requestsPerSecond` 控制同一搜索 provider 的请求速率；`timeoutMs` 覆盖响应体读取；
+- 5xx/429/网络错误会按 `maxRetries` 和 `retryDelayMs` 指数退避重试；`cacheTtlMs` 是进程内短缓存
+  的 TTL（只缓存成功结果）；
 - 搜索请求禁止跟随重定向，避免凭据转发；
 - 搜索结果属于外部不可信数据，不包含 API key，也不自动执行结果内容。
 

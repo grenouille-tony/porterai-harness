@@ -28,12 +28,14 @@ import { describeError, HarnessError } from '../core/errors.js'
 import { redact } from '../security/redact.js'
 import { VERSION } from '../core/version.js'
 import {
+  WEB_SEARCH_PROVIDER_DEFAULTS,
   loadConfig,
   maskSecret,
   resolveApiKey,
   saveCredential,
   saveServerSettings,
   type HarnessConfig,
+  type WebSearchProviderId,
 } from '../core/config.js'
 import { PROVIDERS } from '../llm/registry.js'
 
@@ -77,6 +79,20 @@ interface SettingsBody {
   approval?: string
   maxSteps?: number
   apiKey?: string
+  webSearch?: {
+    enabled?: boolean
+    provider?: string
+    baseUrl?: string
+    apiKeyEnv?: string
+    count?: number
+    maxQueries?: number
+    requestsPerSecond?: number
+    timeoutMs?: number
+    summaryMaxChars?: number
+    maxRetries?: number
+    retryDelayMs?: number
+    cacheTtlMs?: number
+  }
 }
 
 export async function startServer(app: PorterAI, options: ServerOptions = {}): Promise<ServerHandle> {
@@ -199,8 +215,69 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
       sandbox: config.sandbox,
       approval: config.approval,
       maxSteps: config.maxSteps,
+      web: config.web,
     })
     writeFileSync(target, `${JSON.stringify(file, null, 2)}\n`, 'utf8')
+  }
+
+  function applyWebSearchSettings(config: HarnessConfig, input: SettingsBody['webSearch']): void {
+    if (input === undefined) return
+    const provider = String(input.provider ?? config.web.search.provider) as WebSearchProviderId
+    if (provider !== 'deepseek-search-api' && provider !== 'tavily') {
+      throw new HttpError(400, `未知 web.search.provider：${provider}`)
+    }
+    const providerDefaults = WEB_SEARCH_PROVIDER_DEFAULTS[provider]
+    const providerChanged = provider !== config.web.search.provider
+    const baseUrl = String(
+      input.baseUrl ?? (providerChanged ? providerDefaults.baseUrl : config.web.search.baseUrl),
+    )
+      .trim()
+      .replace(/\/+$/, '')
+    let parsed: URL
+    try {
+      parsed = new URL(baseUrl)
+    } catch {
+      throw new HttpError(400, `web.search.baseUrl 不是合法 URL：${baseUrl}`)
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new HttpError(400, `web.search.baseUrl 只支持 http(s)：${baseUrl}`)
+    }
+    const isLoopback = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(parsed.hostname.toLowerCase())
+    if (parsed.protocol === 'http:' && !isLoopback) {
+      throw new HttpError(400, `非本机 web.search.baseUrl 必须使用 https://：${baseUrl}`)
+    }
+    const apiKeyEnv = String(
+      input.apiKeyEnv ?? (providerChanged ? providerDefaults.apiKeyEnv : config.web.search.apiKeyEnv),
+    ).trim()
+    if (apiKeyEnv === '') throw new HttpError(400, 'web.search.apiKeyEnv 不能为空')
+    const number = (value: number | undefined, fallback: number, name: string): number => {
+      if (value === undefined) return fallback
+      if (!Number.isInteger(value) || value < 1) throw new HttpError(400, `${name} 必须是正整数`)
+      return value
+    }
+    const maxQueries = number(input.maxQueries, config.web.search.maxQueries, 'web.search.maxQueries')
+    if (maxQueries > 10) throw new HttpError(400, 'web.search.maxQueries 最大为 10')
+    config.web = {
+      search: {
+        ...config.web.search,
+        enabled: input.enabled ?? config.web.search.enabled,
+        provider,
+        baseUrl,
+        apiKeyEnv,
+        count: number(input.count, config.web.search.count, 'web.search.count'),
+        maxQueries,
+        requestsPerSecond: number(
+          input.requestsPerSecond,
+          config.web.search.requestsPerSecond,
+          'web.search.requestsPerSecond',
+        ),
+        timeoutMs: number(input.timeoutMs, config.web.search.timeoutMs, 'web.search.timeoutMs'),
+        summaryMaxChars: number(input.summaryMaxChars, config.web.search.summaryMaxChars, 'web.search.summaryMaxChars'),
+        maxRetries: number(input.maxRetries, config.web.search.maxRetries, 'web.search.maxRetries'),
+        retryDelayMs: number(input.retryDelayMs, config.web.search.retryDelayMs, 'web.search.retryDelayMs'),
+        cacheTtlMs: number(input.cacheTtlMs, config.web.search.cacheTtlMs, 'web.search.cacheTtlMs'),
+      },
+    }
   }
 
   async function applySettings(body: SettingsBody): Promise<Record<string, unknown>> {
@@ -288,6 +365,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
           apiKey: '',
         })
       }
+      applyWebSearchSettings(nextConfig, body.webSearch)
 
       nextApp = await PorterAI.create(nextConfig)
       writeProjectSettings(nextConfig)

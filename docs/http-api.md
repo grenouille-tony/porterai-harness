@@ -60,8 +60,8 @@ Authorization: Bearer <token>
 | GET | `/` | Web UI |
 | GET | `/assets/*` | 静态资源（白名单） |
 | GET | `/api/health` | 健康检查 |
-| GET | `/api/config` | 生效配置（脱敏，包含 apiKeySet/apiKeyMasked） |
-| POST | `/api/settings` | 保存并应用模型/端点/API key/工作区/权限（运行中拒绝） |
+| GET | `/api/config` | 生效配置（脱敏，包含 apiKeySet/apiKeyMasked、web.search、webSearchReady） |
+| POST | `/api/settings` | 保存并应用模型/端点/API key/工作区/权限/Web 搜索（运行中拒绝） |
 | GET | `/api/capabilities` | 工具/技能/插件/MCP |
 | GET | `/api/sessions?all=1` | 会话列表（`all=1` 含子代理） |
 | POST | `/api/sessions` | 新建会话 |
@@ -100,6 +100,15 @@ Invoke-RestMethod -Method Post http://127.0.0.1:5678/api/settings `
     "sandbox":"workspace-write",
     "approval":"auto",
     "maxSteps":80,
+    "webSearch":{
+      "enabled":true,
+      "provider":"tavily",
+      "baseUrl":"https://api.tavily.com",
+      "apiKeyEnv":"TAVILY_API_KEY",
+      "count":8,
+      "maxQueries":5,
+      "requestsPerSecond":5
+    },
     "apiKey":"sk-..."
   }'
 ```
@@ -107,6 +116,8 @@ Invoke-RestMethod -Method Post http://127.0.0.1:5678/api/settings `
 运行中的会话存在时返回 409；成功后服务会用新配置重建并关闭旧的 SSE 连接，前端应刷新页面。
 `maxSteps` 可省略（保持当前值）；必须是正整数。修改后会写入项目配置。
 `apiKey` 可省略（保持现有凭据）；永远不会从 `/api/config` 返回完整值。
+`webSearch` 可省略（保持现有搜索配置）；修改后会写入项目配置，未提供凭据时 `webSearchReady=false`
+且不注册 `web_search`。
 
 ### 新建会话并运行
 

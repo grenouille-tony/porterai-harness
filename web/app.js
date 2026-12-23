@@ -518,6 +518,8 @@ function renderTrajectoryTool(item) {
   const body = document.createElement('div')
   body.className = 'trajectory-tool-body'
   if (item.args !== '') body.appendChild(trajectorySection('参数', item.args))
+  const sourcesBlock = renderWebSources(item)
+  if (sourcesBlock !== undefined) body.appendChild(sourcesBlock)
   if (item.result !== undefined) body.appendChild(trajectorySection(item.status === 'error' ? '错误结果' : '结果', item.result))
   if (item.errorCode !== undefined) {
     const code = document.createElement('div')
@@ -1307,10 +1309,53 @@ function renderTool(item) {
   const body = document.createElement('div')
   body.className = 'tool-body'
   const argsBlock = section('参数', item.args || '（无）')
+  const sourcesBlock = renderWebSources(item)
   const resultBlock = section('结果', item.result || '（无输出）')
-  body.append(argsBlock, resultBlock)
+  body.append(argsBlock, ...(sourcesBlock === undefined ? [] : [sourcesBlock]), resultBlock)
   details.appendChild(body)
   return details
+}
+
+function renderWebSources(item) {
+  if (item.name !== 'web_search' || item.metadata === undefined) return undefined
+  const sources = item.metadata.sources
+  if (!Array.isArray(sources) || sources.length === 0) return undefined
+  const wrapper = document.createElement('div')
+  wrapper.className = 'tool-section'
+  const heading = document.createElement('div')
+  heading.className = 'tool-section-title'
+  const queries = Array.isArray(item.metadata.queries) ? item.metadata.queries.join(' | ') : ''
+  const provider = typeof item.metadata.provider === 'string' ? item.metadata.provider : ''
+  const cached = item.metadata.cached === true ? ' · 缓存' : ''
+  heading.textContent = `来源${queries === '' ? '' : ` · ${queries}`}${provider === '' ? '' : ` · ${provider}`}${cached}`
+  const list = document.createElement('div')
+  list.className = 'web-source-list'
+  for (const source of sources) {
+    if (typeof source !== 'object' || source === null || typeof source.url !== 'string') continue
+    const row = document.createElement('div')
+    row.className = 'web-source'
+    const link = document.createElement('a')
+    link.href = source.url
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.textContent = typeof source.title === 'string' && source.title !== '' ? source.title : source.url
+    const url = document.createElement('div')
+    url.className = 'web-source-url'
+    url.textContent = source.url
+    row.append(link, url)
+    const description = typeof source.summary === 'string' && source.summary !== ''
+      ? source.summary
+      : typeof source.snippet === 'string' ? source.snippet : ''
+    if (description !== '') {
+      const summary = document.createElement('div')
+      summary.className = 'web-source-summary'
+      summary.textContent = description
+      row.appendChild(summary)
+    }
+    list.appendChild(row)
+  }
+  wrapper.append(heading, list)
+  return wrapper
 }
 
 function section(label, text) {
@@ -1655,6 +1700,19 @@ const PROVIDER_DEFAULTS = {
   vllm: 'http://127.0.0.1:8000/v1',
 }
 
+const WEB_SEARCH_PROVIDER_DEFAULTS = {
+  'deepseek-search-api': {
+    label: 'DeepSeek Search API',
+    baseUrl: 'https://api.deepseek.com/v1/tools',
+    apiKeyEnv: 'DEEPSEEK_API_KEY',
+  },
+  tavily: {
+    label: 'Tavily',
+    baseUrl: 'https://api.tavily.com',
+    apiKeyEnv: 'TAVILY_API_KEY',
+  },
+}
+
 async function showSettings() {
   const dialog = el('settings-dialog')
   const content = el('settings-content')
@@ -1725,6 +1783,7 @@ async function showSettings() {
         ['单轮最大步数', settingsInput('settings-max-steps', String(config.maxSteps), '例如 80')],
       ]),
     )
+    content.appendChild(settingsWebSearchSection(config))
     content.appendChild(settingsApiKeySection(config))
     content.appendChild(
       settingsNote(
@@ -1739,6 +1798,46 @@ async function showSettings() {
     message.textContent = `加载失败：${error.message}`
     content.appendChild(message)
   }
+}
+
+function settingsWebSearchSection(config) {
+  const search = config.web?.search ?? {}
+  const provider = search.provider ?? 'deepseek-search-api'
+  const providerSelect = settingsSelect(
+    'settings-web-search-provider',
+    Object.entries(WEB_SEARCH_PROVIDER_DEFAULTS).map(([value, meta]) => [value, meta.label]),
+    provider,
+    () => {
+      const next = WEB_SEARCH_PROVIDER_DEFAULTS[el('settings-web-search-provider').value]
+      if (next === undefined) return
+      el('settings-web-search-base-url').value = next.baseUrl
+      el('settings-web-search-api-key-env').value = next.apiKeyEnv
+    },
+  )
+  const section = settingsGroup('Web 搜索', [
+    [
+      '启用',
+      settingsSelect(
+        'settings-web-search-enabled',
+        [['true', '启用'], ['false', '关闭']],
+        String(search.enabled !== false),
+      ),
+    ],
+    ['Provider', providerSelect],
+    ['Search API base URL', settingsInput('settings-web-search-base-url', search.baseUrl ?? '', 'https://api.deepseek.com/v1/tools')],
+    ['API key env', settingsInput('settings-web-search-api-key-env', search.apiKeyEnv ?? '', 'DEEPSEEK_API_KEY')],
+    ['最大结果数', settingsInput('settings-web-search-count', String(search.count ?? 8), '例如 8')],
+    ['最大 query 数', settingsInput('settings-web-search-max-queries', String(search.maxQueries ?? 5), '1-10')],
+    ['每秒请求数', settingsInput('settings-web-search-rps', String(search.requestsPerSecond ?? 5), '例如 5')],
+  ])
+  section.appendChild(
+    settingsNote(
+      config.webSearchReady
+        ? '搜索已就绪。API key 通过上方的环境变量名提供，不会在界面中保存。'
+        : `搜索未就绪：请设置环境变量 ${search.apiKeyEnv ?? 'DEEPSEEK_API_KEY'} 后重新加载应用。`,
+    ),
+  )
+  return section
 }
 
 function settingsGroup(title, rows) {
@@ -1859,6 +1958,15 @@ async function saveSettings() {
   const sandbox = el('settings-sandbox').value
   const approval = el('settings-approval').value
   const maxSteps = Number(el('settings-max-steps').value.trim())
+  const webSearch = {
+    enabled: el('settings-web-search-enabled').value === 'true',
+    provider: el('settings-web-search-provider').value,
+    baseUrl: el('settings-web-search-base-url').value.trim(),
+    apiKeyEnv: el('settings-web-search-api-key-env').value.trim(),
+    count: Number(el('settings-web-search-count').value.trim()),
+    maxQueries: Number(el('settings-web-search-max-queries').value.trim()),
+    requestsPerSecond: Number(el('settings-web-search-rps').value.trim()),
+  }
   if (model === '') {
     toast('模型不能为空', 'error')
     return
@@ -1871,7 +1979,25 @@ async function saveSettings() {
     toast('单轮最大步数必须是正整数', 'error')
     return
   }
-  const payload = { provider, model, baseUrl, workspace, sandbox, approval, maxSteps }
+  if (webSearch.baseUrl === '' || webSearch.apiKeyEnv === '') {
+    toast('Web 搜索的 base URL 和 API key env 不能为空', 'error')
+    return
+  }
+  for (const [label, value] of [
+    ['最大结果数', webSearch.count],
+    ['最大 query 数', webSearch.maxQueries],
+    ['每秒请求数', webSearch.requestsPerSecond],
+  ]) {
+    if (!Number.isInteger(value) || value < 1) {
+      toast(`${label}必须是正整数`, 'error')
+      return
+    }
+  }
+  if (webSearch.maxQueries > 10) {
+    toast('最大 query 数最大为 10', 'error')
+    return
+  }
+  const payload = { provider, model, baseUrl, workspace, sandbox, approval, maxSteps, webSearch }
   const apiKey = el('settings-api-key').value.trim()
   if (apiKey !== '') payload.apiKey = apiKey
   button.disabled = true

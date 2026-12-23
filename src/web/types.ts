@@ -17,6 +17,7 @@ export interface WebSearchRequest {
 export interface WebSearchResult {
   sources: WebSearchSource[]
   truncated?: boolean
+  cached?: boolean
 }
 
 export interface WebSearchProvider {
@@ -26,10 +27,12 @@ export interface WebSearchProvider {
 
 export class WebSearchError extends Error {
   readonly code: string
+  readonly retryable: boolean
 
-  constructor(code: string, message: string) {
+  constructor(code: string, message: string, retryable = false) {
     super(message)
     this.name = 'WebSearchError'
     this.code = code
+    this.retryable = retryable
   }
 }

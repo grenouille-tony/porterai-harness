@@ -77,12 +77,14 @@ interface ToolDefinition {
   isConcurrencySafe?: (args) => boolean // 只有明确 true 才并行
   category?: 'fs' | 'shell' | 'web' | 'agent' | 'memory' | 'plan' | 'mcp' | 'other'
   promptSections?: PromptSection[]     // 工具可见时注入的系统提示词指导
-  execute(args, ctx): Promise<string>
+  execute(args, ctx): Promise<string | { content: string; metadata?: Record<string, unknown> }>
 }
 ```
 
 `ctx`（ToolContext）里有：`cwd`、`sessionId`、`mode`、`observations`、`signal`、`stateDir`、
-`spillDir`、`todos`、`logger`、`config`、`memory`、`loadSkill`、`skillNames`、`goal`。
+`spillDir`、`todos`、`logger`、`config`、`memory`、`loadSkill`、`skillNames`、`goal`、`web`、
+`latestUserQuestion`。`web` 是共享的 search/fetch 服务，工具可通过它复用 provider、限速和缓存。
+工具可返回字符串，或返回 `{content, metadata}`；metadata 只进入事件/投影供 UI 展示，不进入模型消息。
 
 `promptSections` 与插件段落使用相同的 section 结构；工具 section 只在工具被 registry
 收集为 active 时进入请求。内置 `read/write/edit/shell/web/todo` 等工具的指导由工具自己

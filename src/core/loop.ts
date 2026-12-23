@@ -341,6 +341,7 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
           name: call.name,
           content: outcome.content,
           isError: outcome.isError,
+          ...(outcome.metadata === undefined ? {} : { metadata: outcome.metadata }),
           ...(outcome.durationMs === undefined ? {} : { durationMs: outcome.durationMs }),
           ...(outcome.error === undefined ? {} : { error: outcome.error }),
         })

@@ -112,6 +112,8 @@ export interface SessionEventMap {
     name: string
     content: string
     isError: boolean
+    /** 工具返回的可选结构化信息（供 UI 展示，不进入模型上下文） */
+    metadata?: Record<string, unknown>
     durationMs?: number
     error?: { name: string; code: string }
   }

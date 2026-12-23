@@ -22,7 +22,7 @@
 import { HarnessError, toHarnessError } from '../core/errors.js'
 import { validateArgs, type JsonSchema } from '../core/schema.js'
 import type { ToolCall } from '../core/types.js'
-import { ToolFailure, type ToolDefinition } from '../tools/types.js'
+import { ToolFailure, type ToolDefinition, type ToolOutput } from '../tools/types.js'
 
 export const TOOL_ERRORS = {
   UNKNOWN_TOOL: 'UNKNOWN_TOOL',
@@ -61,6 +61,7 @@ export interface ToolOutcome {
   isError: boolean
   error?: { name: string; code: string }
   durationMs?: number
+  metadata?: Record<string, unknown>
 }
 
 export type PreHook = (exec: ToolExecution, next: () => Promise<PreDecision>) => Promise<PreDecision>
@@ -102,7 +103,7 @@ export interface ExecuteInput {
   /** 整轮取消信号（用户中断 / 服务关闭） */
   signal?: AbortSignal
   /** 工具体需要的能力（沙箱模式、观测登记、取消信号由流水线提供） */
-  run(args: Record<string, unknown>, exec: ToolExecution, signal: AbortSignal): Promise<string>
+  run(args: Record<string, unknown>, exec: ToolExecution, signal: AbortSignal): Promise<string | ToolOutput>
 }
 
 export class ToolPipeline {
@@ -260,8 +261,13 @@ export class ToolPipeline {
 
     const running = (async (): Promise<ToolOutcome> => {
       try {
-        const content = await input.run(exec.args, exec, controller.signal)
-        return { content, isError: false }
+        const raw = await input.run(exec.args, exec, controller.signal)
+        if (typeof raw === 'string') return { content: raw, isError: false }
+        return {
+          content: raw.content,
+          isError: false,
+          ...(raw.metadata === undefined ? {} : { metadata: raw.metadata }),
+        }
       } catch (error) {
         if (timedOut) {
           return failure(

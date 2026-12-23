@@ -51,6 +51,9 @@
 - Web 搜索收尾：无凭据时不注册工具并报告 `webSearchReady`；非本机端点强制 HTTPS；超时覆盖完整
   响应体；按 `requestsPerSecond` 限速；工具 schema 与 `maxQueries` 同步；增加真实 API 门控 smoke test
   和 401/403/429 错误分类。
+- Web 搜索产品化：新增 Tavily provider 与 provider 选择；`ori_question` 传递最近用户任务；
+  5xx/429 自动指数退避重试和进程内搜索缓存；`web_search`/`web_fetch` 统一到 `web` 服务层；
+  Web 运行设置支持搜索开关/provider/端点/凭据变量/数量限制，工具结果 metadata 在 UI 展示来源卡片与引用列表。
 
 ### Fixed
 

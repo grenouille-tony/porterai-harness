@@ -23,6 +23,7 @@
 | 账本 | `src/core/session.ts`、`persistence.ts` | 事件、surface、JSONL、锁、崩溃修复 |
 | 边界 | `src/core/pipeline.ts`、`src/security/` | 校验、策略、审批、超时、落盘、沙箱 |
 | 能力 | `src/tools/`、`src/ext/`、`src/multi/` | 内置工具、插件、技能、MCP、子代理 |
+| Web | `src/web/` | 搜索 provider（DeepSeek/Tavily）、HTTP fetch、重试/缓存、统一 service |
 | 消费 | `src/core/projection.ts` | 事件 → UI 视图模型（纯函数） |
 
 ## 一次任务的生命周期

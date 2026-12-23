@@ -25,6 +25,9 @@ test('配置：默认值安全（workspace-write / 本地 server / deepseek）',
     assert.equal(loaded.config.web.search.baseUrl, 'https://api.deepseek.com/v1/tools')
     assert.equal(loaded.config.web.search.apiKeyEnv, 'DEEPSEEK_API_KEY')
     assert.equal(loaded.config.web.search.requestsPerSecond, 5)
+    assert.equal(loaded.config.web.search.maxRetries, 2)
+    assert.equal(loaded.config.web.search.retryDelayMs, 500)
+    assert.equal(loaded.config.web.search.cacheTtlMs, 300_000)
     assert.equal(loaded.config.workspace, dir)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -152,6 +155,22 @@ test('配置：非本机搜索端点必须使用 HTTPS', () => {
       JSON.stringify({ web: { search: { baseUrl: 'http://search.example.com/v1/tools' } } }),
     )
     assert.throws(() => loadConfig({ cwd: dir, isolated: true }), /必须使用 https/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('配置：Tavily provider 使用自己的默认端点和凭据变量', () => {
+  const dir = tempDir()
+  try {
+    writeFileSync(
+      join(dir, 'porterai.config.json'),
+      JSON.stringify({ web: { search: { provider: 'tavily' } } }),
+    )
+    const loaded = loadConfig({ cwd: dir, isolated: true })
+    assert.equal(loaded.config.web.search.provider, 'tavily')
+    assert.equal(loaded.config.web.search.baseUrl, 'https://api.tavily.com')
+    assert.equal(loaded.config.web.search.apiKeyEnv, 'TAVILY_API_KEY')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

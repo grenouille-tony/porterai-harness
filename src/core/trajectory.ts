@@ -82,6 +82,7 @@ export interface TrajectoryToolItem {
   args: string
   status: 'running' | 'ok' | 'error'
   result?: string
+  metadata?: Record<string, unknown>
   durationMs?: number
   errorCode?: string
 }
@@ -292,6 +293,7 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
         if (existing?.kind === 'tool') {
           existing.status = event.data.isError ? 'error' : 'ok'
           existing.result = event.data.content
+          if (event.data.metadata !== undefined) existing.metadata = event.data.metadata
           existing.time = event.time
           if (event.data.durationMs !== undefined) existing.durationMs = event.data.durationMs
           if (event.data.error !== undefined) existing.errorCode = event.data.error.code
@@ -307,6 +309,7 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
             args: '',
             status: event.data.isError ? 'error' : 'ok',
             result: event.data.content,
+            ...(event.data.metadata === undefined ? {} : { metadata: event.data.metadata }),
             ...(event.data.durationMs === undefined ? {} : { durationMs: event.data.durationMs }),
             ...(event.data.error === undefined ? {} : { errorCode: event.data.error.code }),
           })

@@ -168,7 +168,7 @@ export class SessionRuntime {
         cwd: this.app.config.workspace,
         task,
         maxSteps: options.maxSteps ?? this.app.config.maxSteps,
-        toolContext: this.buildToolContext(controller.signal),
+        toolContext: this.buildToolContext(controller.signal, task),
         maxParallelToolCalls: this.app.config.maxParallelToolCalls,
         drainNotices: () => this.drainNotices(),
         signal: controller.signal,
@@ -267,7 +267,7 @@ export class SessionRuntime {
     return compactOptions(this.app, signal, adapter)
   }
 
-  private buildToolContext(signal: AbortSignal) {
+  private buildToolContext(signal: AbortSignal, latestUserQuestion?: string) {
     return {
       cwd: this.app.config.workspace,
       sessionId: this.id,
@@ -285,6 +285,8 @@ export class SessionRuntime {
       skillNames: this.app.skills.map((skill) => skill.name),
       ...(this.goal === undefined ? {} : { goal: this.goal }),
       ...(this.app.webSearch === undefined ? {} : { webSearch: this.app.webSearch }),
+      web: this.app.web,
+      ...(latestUserQuestion === undefined ? {} : { latestUserQuestion }),
     }
   }
 

@@ -27,6 +27,11 @@ test('投影：消息 / 工具卡片 / 通知 / 压缩 / 状态 / 用量', () =>
     name: 'read_file',
     content: '内容',
     isError: false,
+    metadata: {
+      provider: 'deepseek-search-api',
+      queries: ['a.txt'],
+      sources: [{ title: 'Example', url: 'https://example.com/a' }],
+    },
     durationMs: 3,
   })
   session.append('user/message', { text: '后台任务完成', source: 'job-notice' })
@@ -53,6 +58,7 @@ test('投影：消息 / 工具卡片 / 通知 / 压缩 / 状态 / 用量', () =>
   assert.match(tool.args, /a\.txt/)
   assert.equal(tool.durationMs, 3)
   assert.equal(tool.isError, false)
+  assert.equal(tool.metadata?.sources[0].url, 'https://example.com/a')
 })
 
 test('投影：压缩检查点显示为压缩标记，而不是普通消息', () => {

@@ -7,7 +7,7 @@
 
 import { resolveWebSearchApiKey } from '../core/config.js'
 import { PROMPT_ORDERS } from '../core/prompt.js'
-import { createDeepSeekSearchProvider } from '../web/deepseek-search.js'
+import { createWebSearchProvider } from '../web/search-provider.js'
 import { WebSearchError, type WebSearchResult, type WebSearchSource } from '../web/types.js'
 import { ToolFailure, type ToolDefinition } from './types.js'
 
@@ -124,14 +124,9 @@ export function createWebSearchTool(options: WebSearchToolOptions = {}): ToolDef
         throw new ToolFailure('WEB_SEARCH_DISABLED', 'web_search: 当前配置已关闭搜索', 'WebSearchError')
       }
       const queries = parseQueries(args, Math.min(maxQueries, search.maxQueries))
-      const provider = ctx.webSearch ?? createDeepSeekSearchProvider({
-        baseUrl: search.baseUrl,
-        apiKey: resolveWebSearchApiKey(ctx.config),
-        apiKeyEnv: search.apiKeyEnv,
-        count: search.count,
-        requestsPerSecond: search.requestsPerSecond,
-        timeoutMs: search.timeoutMs,
-      })
+      const provider = ctx.web?.search ??
+        ctx.webSearch ??
+        createWebSearchProvider(search, resolveWebSearchApiKey(ctx.config))
 
       const controller = new AbortController()
       const onAbort = (): void => controller.abort()
@@ -140,10 +135,22 @@ export function createWebSearchTool(options: WebSearchToolOptions = {}): ToolDef
       try {
         const maxResults = Math.max(1, Math.min(search.count, 50))
         const results = await Promise.all(
-          queries.map((query) => provider.search({ query, maxResults }, controller.signal)),
+          queries.map((query) => provider.search({
+            query,
+            maxResults,
+            ...(ctx.latestUserQuestion === undefined ? {} : { originalQuestion: ctx.latestUserQuestion }),
+          }, controller.signal)),
         )
         const sources = mergeResults(results, maxResults)
-        return formatResults(sources, queries, search.summaryMaxChars)
+        return {
+          content: formatResults(sources, queries, search.summaryMaxChars),
+          metadata: {
+            provider: provider.id,
+            queries,
+            sources,
+            cached: results.some((result) => result.cached === true),
+          },
+        }
       } catch (error) {
         controller.abort()
         if (error instanceof WebSearchError) {

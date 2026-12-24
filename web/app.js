@@ -9,6 +9,63 @@
 
 import { renderMarkdown } from './markdown.js'
 
+function renderMarkdownWithFiles(text) {
+  return renderMarkdown(text, { onFileReference: (reference) => void openFileReference(reference) })
+}
+
+async function openFileReference(reference) {
+  const dialog = el('file-dialog')
+  if (dialog === undefined || dialog === null) return
+  const title = el('file-dialog-title')
+  const meta = el('file-dialog-meta')
+  const content = el('file-dialog-content')
+  const lineText = reference.line === undefined
+    ? ''
+    : reference.endLine !== undefined && reference.endLine !== reference.line
+      ? ` · 第 ${reference.line}-${reference.endLine} 行`
+      : ` · 第 ${reference.line} 行`
+  title.textContent = reference.path
+  meta.textContent = `加载中…${lineText}`
+  content.replaceChildren()
+  dialog.showModal()
+  try {
+    const file = await api(`/api/file?path=${encodeURIComponent(reference.path)}`)
+    const lines = String(file.content ?? '').split('\n')
+    const pre = document.createElement('pre')
+    pre.className = 'file-preview'
+    let target
+    lines.forEach((line, index) => {
+      const row = document.createElement('div')
+      row.className = 'file-preview-line'
+      const number = reference.line !== undefined && index + 1 >= reference.line &&
+        index + 1 <= (reference.endLine ?? reference.line)
+      if (number) {
+        row.classList.add('target')
+        target = row
+      }
+      const lineNumber = document.createElement('span')
+      lineNumber.className = 'file-preview-number'
+      lineNumber.textContent = String(index + 1)
+      const text = document.createElement('span')
+      text.className = 'file-preview-text'
+      text.textContent = line === '' ? ' ' : line
+      row.append(lineNumber, text)
+      pre.appendChild(row)
+    })
+    content.appendChild(pre)
+    meta.textContent = `${lines.length} 行${lineText}${file.truncated ? ' · 文件过大，已截断' : ''}${file.path !== undefined ? ` · ${file.path}` : ''}`
+    if (target !== undefined) {
+      setTimeout(() => target.scrollIntoView({ block: 'center' }), 0)
+    }
+  } catch (error) {
+    const message = document.createElement('p')
+    message.className = 'muted'
+    message.textContent = `无法打开文件：${error instanceof Error ? error.message : String(error)}`
+    content.replaceChildren(message)
+    meta.textContent = reference.path
+  }
+}
+
 const state = {
   token: '',
   sessionId: '',
@@ -144,6 +201,7 @@ function bindEvents() {
   el('prompt-copy').addEventListener('click', () => void copyPromptDialog())
   el('request-close').addEventListener('click', () => el('request-dialog').close())
   el('request-copy').addEventListener('click', () => void copyRequestDialog())
+  el('file-dialog-close').addEventListener('click', () => el('file-dialog').close())
   for (const dialog of document.querySelectorAll('dialog:not(#approval-dialog)')) {
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) dialog.close()
@@ -410,7 +468,7 @@ function renderTrajectoryRow(item, previousPromptSeq) {
   } else if (item.kind === 'user') {
     const text = document.createElement('div')
     text.className = 'trajectory-text'
-    text.appendChild(renderMarkdown(item.text))
+    text.appendChild(renderMarkdownWithFiles(item.text))
     body.appendChild(trajectoryFold(trajectoryPreview(item.text) || '（空消息）', text))
   } else if (item.kind === 'context') {
     const details = document.createElement('details')
@@ -439,14 +497,14 @@ function renderTrajectoryRow(item, previousPromptSeq) {
       summary.textContent = '思考（模型输出，不进入请求）'
       const reasoning = document.createElement('div')
       reasoning.className = 'reasoning-text markdown'
-      reasoning.appendChild(renderMarkdown(item.reasoning))
+      reasoning.appendChild(renderMarkdownWithFiles(item.reasoning))
       details.append(summary, reasoning)
       content.appendChild(details)
     }
     if (item.text.trim() !== '') {
       const text = document.createElement('div')
       text.className = 'trajectory-text markdown'
-      text.appendChild(renderMarkdown(item.text))
+      text.appendChild(renderMarkdownWithFiles(item.text))
       content.appendChild(text)
     } else if (item.reasoning === undefined) {
       const only = document.createElement('span')
@@ -1202,7 +1260,7 @@ function renderItem(item) {
     node.className = `message ${item.role}`
     const body = document.createElement('div')
     body.className = 'markdown'
-    body.appendChild(renderMarkdown(item.text))
+    body.appendChild(renderMarkdownWithFiles(item.text))
     node.appendChild(body)
     node.dataset.seq = String(item.seq)
     return node
@@ -1258,7 +1316,7 @@ function renderAssistantMessage(item, tools) {
     if (hasReasoning) {
       const reasoning = document.createElement('div')
       reasoning.className = 'reasoning-text markdown assistant-activity-reasoning'
-      reasoning.appendChild(renderMarkdown(item.reasoning))
+      reasoning.appendChild(renderMarkdownWithFiles(item.reasoning))
       details.appendChild(reasoning)
     }
     if (tools.length > 0) {
@@ -1272,7 +1330,7 @@ function renderAssistantMessage(item, tools) {
   if (item.text.trim() !== '') {
     const body = document.createElement('div')
     body.className = 'markdown'
-    body.appendChild(renderMarkdown(item.text))
+    body.appendChild(renderMarkdownWithFiles(item.text))
     node.appendChild(body)
   }
   return node
@@ -1518,9 +1576,9 @@ function scheduleLiveRender() {
       liveReasoningTextEl.replaceChildren()
     } else {
       liveReasoningEl.classList.remove('hidden')
-      liveReasoningTextEl.replaceChildren(renderMarkdown(state.liveReasoning))
+      liveReasoningTextEl.replaceChildren(renderMarkdownWithFiles(state.liveReasoning))
     }
-    liveTextEl.replaceChildren(renderMarkdown(state.liveText))
+    liveTextEl.replaceChildren(renderMarkdownWithFiles(state.liveText))
     if (state.pinned) scrollToBottom()
   })
 }

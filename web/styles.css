@@ -723,6 +723,80 @@ a:focus-visible {
   text-underline-offset: 2px;
 }
 
+.markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75em 0;
+  font-size: 0.94em;
+}
+
+.markdown th,
+.markdown td {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.markdown th {
+  background: var(--code-bg);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.file-reference {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.file-reference:hover {
+  text-decoration-style: solid;
+}
+
+.file-dialog-content {
+  max-height: min(65vh, 720px);
+  overflow: auto;
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+}
+
+.file-preview {
+  margin: 0;
+  padding: 8px 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--code-text);
+}
+
+.file-preview-line {
+  display: flex;
+  min-height: 1.55em;
+  white-space: pre;
+}
+
+.file-preview-line.target {
+  background: var(--accent-soft);
+}
+
+.file-preview-number {
+  flex: 0 0 48px;
+  padding: 0 10px 0 8px;
+  text-align: right;
+  color: var(--faint);
+  user-select: none;
+}
+
+.file-preview-text {
+  flex: 1;
+  padding-right: 14px;
+  overflow-wrap: normal;
+}
+
 .markdown code {
   font-family: var(--mono);
   font-size: 0.88em;

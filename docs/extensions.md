@@ -245,6 +245,7 @@ stdio，一行一条 JSON-RPC 2.0：
 2800  tool:subagent     （子代理工具可见时）
 2900  tool:workflow     （workflow 可见时）
 5000+ 插件自定义段落
+9000  file-references  （本地文件链接和交付说明）
 ```
 
 段落名不能重复；空段落会被丢弃。顺序由集中定义的 `PROMPT_ORDERS` 决定，和插件加载顺序无关；

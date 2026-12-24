@@ -85,6 +85,7 @@ export const PROMPT_ORDERS = {
   TOOL_TODO: 2300,
   TOOL_SUBAGENT: 2800,
   TOOL_WORKFLOW: 2900,
+  FILE_REFERENCES: 9000,
 } as const
 
 /** 轻量的工具 prompt 贡献来源；避免 prompt 模块直接依赖 ToolDefinition 实现。 */
@@ -196,6 +197,16 @@ export function defaultSections(): PromptSection[] {
         '任务范围：',
         '- 当前任务不是修改 PorterAI Harness 本身时，不要主动调查 PorterAI 源码、历史会话、测试 fixture 或临时脚本；只读取当前任务需要的文件。',
         '- 用户明确询问 PorterAI 的实现、配置或日志时，再读取相关源码、文档或会话记录。',
+      ].join('\n'),
+    },
+    {
+      name: 'file-references',
+      order: PROMPT_ORDERS.FILE_REFERENCES,
+      text: [
+        '文件引用：',
+        '- 回答中提及已存在的本地文件时，使用 Markdown 链接 `[文件名](<相对路径>)`；已知行号用 `[文件名](<相对路径#L24>)` 或 `[文件名](<相对路径#L24-L30>)`。',
+        '- 路径优先使用相对当前工作目录；绝对路径按当前沙箱权限处理。文件不存在或只是计划创建的路径不要写成链接。',
+        '- 创建或修改文件后，在最终回答中列出主要输出并说明验证结果。',
       ].join('\n'),
     },
   ]

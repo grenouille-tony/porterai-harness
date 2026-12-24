@@ -57,6 +57,8 @@
 - Web 搜索产品化：新增 Tavily provider 与 provider 选择；`ori_question` 传递最近用户任务；
   5xx/429 自动指数退避重试和进程内搜索缓存；`web_search`/`web_fetch` 统一到 `web` 服务层；
   Web 运行设置支持搜索开关/provider/端点/凭据变量/数量限制，工具结果 metadata 在 UI 展示来源卡片与引用列表。
+- Web 渲染：Markdown 支持 GFM 表格与删除线；回答中的本地文件引用渲染为可点击的文件链接，点击后通过
+  `/api/file` 预览（受沙箱路径检查约束）；增加 file-references prompt section，要求引用已有文件时使用链接并标注行号。
 
 ### Fixed
 

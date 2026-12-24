@@ -26,6 +26,7 @@ import { projectTrajectory } from '../core/trajectory.js'
 import { getRequestDetail } from '../core/requests.js'
 import { describeError, HarnessError } from '../core/errors.js'
 import { redact } from '../security/redact.js'
+import { checkPath } from '../security/sandbox.js'
 import { VERSION } from '../core/version.js'
 import {
   WEB_SEARCH_PROVIDER_DEFAULTS,
@@ -459,6 +460,27 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
           plugins: app.plugins.map((plugin) => plugin.name),
           skills: app.skills.map((skill) => skill.name),
           mcp: app.mcp.map((connection) => ({ name: connection.serverName, tools: connection.tools.length })),
+        })
+        return
+      }
+      if (req.method === 'GET' && url.pathname === '/api/file') {
+        const requested = (url.searchParams.get('path') ?? '').trim()
+        if (requested === '') throw new HttpError(400, 'path 不能为空')
+        const verdict = checkPath(app.config.sandbox, app.config.workspace, requested, false)
+        if (!verdict.ok || verdict.abs === undefined) throw new HttpError(403, verdict.reason ?? '路径不可访问')
+        const abs = verdict.abs
+        if (!existsSync(abs)) throw new HttpError(404, `文件不存在：${requested}`)
+        const info = statSync(abs)
+        if (!info.isFile()) throw new HttpError(400, `不是普通文件：${requested}`)
+        if (info.size > 512 * 1024) throw new HttpError(413, '文件过大，无法在 Web 中预览')
+        const content = readFileSync(abs, 'utf8')
+        if (content.includes('\0')) throw new HttpError(415, '暂不支持预览二进制文件')
+        const maxChars = 200_000
+        const truncated = content.length > maxChars
+        sendJson(res, 200, {
+          path: abs,
+          content: truncated ? content.slice(0, maxChars) : content,
+          truncated,
         })
         return
       }

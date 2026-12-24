@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PorterAI } from '../dist/app.js'
@@ -168,6 +168,30 @@ test('server：Web 设置可保存并立即应用搜索 provider', async () => {
     if (previousKey === undefined) delete process.env.PORTERAI_TEST_SEARCH_KEY
     else process.env.PORTERAI_TEST_SEARCH_KEY = previousKey
     rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('server：文件预览接口读取工作区文件并拒绝越界路径', async () => {
+  const { config, cleanup } = makeConfig()
+  writeFileSync(join(config.workspace, 'note.txt'), '第一行\n第二行\n')
+  config.server = { host: '127.0.0.1', port: 0 }
+  const app = await PorterAI.create(config, { adapterFactory: () => createMockAdapter(), skipMcp: true })
+  const server = await startServer(app, { port: 0, idleReleaseMs: 0 })
+  const base = `http://127.0.0.1:${server.port}`
+  try {
+    const response = await fetch(`${base}/api/file?path=note.txt`)
+    assert.equal(response.status, 200)
+    const file = await response.json()
+    assert.equal(file.content, '第一行\n第二行\n')
+    assert.equal(file.truncated, false)
+
+    assert.equal((await fetch(`${base}/api/file?path=../outside.txt`)).status, 403)
+    assert.equal((await fetch(`${base}/api/file?path=missing.txt`)).status, 404)
+    assert.equal((await fetch(`${base}/api/file`)).status, 400)
+  } finally {
+    await server.close()
+    await app.close()
+    cleanup()
   }
 })
 

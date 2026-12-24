@@ -61,6 +61,7 @@ Authorization: Bearer <token>
 | GET | `/assets/*` | 静态资源（白名单） |
 | GET | `/api/health` | 健康检查 |
 | GET | `/api/config` | 生效配置（脱敏，包含 apiKeySet/apiKeyMasked、web.search、webSearchReady） |
+| GET | `/api/file?path=...` | 只读预览工作区内文本文件；受当前沙箱路径检查约束 |
 | POST | `/api/settings` | 保存并应用模型/端点/API key/工作区/权限/Web 搜索（运行中拒绝） |
 | GET | `/api/capabilities` | 工具/技能/插件/MCP |
 | GET | `/api/sessions?all=1` | 会话列表（`all=1` 含子代理） |

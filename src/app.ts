@@ -29,6 +29,7 @@ import { WorkspaceChangeRecorder } from './core/workspace-changes.js'
 import { describeSandbox } from './security/sandbox.js'
 import { ToolRegistry, type PluginHost } from './ext/registry.js'
 import { loadPlugins } from './ext/plugins.js'
+import { BUILTIN_PLUGINS } from './plugins/builtin.js'
 import { discoverSkills, loadSkillBody, type SkillSummary } from './ext/skills.js'
 import { connectMcpServer, type McpConnection } from './ext/mcp/bridge.js'
 import { StdioTransport } from './ext/mcp/transport.js'
@@ -209,11 +210,21 @@ export class PorterAI {
       log: (level, message) => app.logger[level](`[plugin] ${message}`),
     }
 
+    // 内置插件与用户配置的插件走同一个 host API；它们默认挂载，可用 section/name 校验发现冲突。
+    for (const plugin of BUILTIN_PLUGINS) {
+      await plugin.apply(host)
+    }
     const loadedPlugins = await loadPlugins(config.plugins, host, app.logger)
-    app.plugins = loadedPlugins.descriptions.map((plugin) => ({
-      name: plugin.name,
-      ...(plugin.description === undefined ? {} : { description: plugin.description }),
-    }))
+    app.plugins = [
+      ...BUILTIN_PLUGINS.map((plugin) => ({
+        name: plugin.name,
+        ...(plugin.description === undefined ? {} : { description: plugin.description }),
+      })),
+      ...loadedPlugins.descriptions.map((plugin) => ({
+        name: plugin.name,
+        ...(plugin.description === undefined ? {} : { description: plugin.description }),
+      })),
+    ]
     // 插件可能加了技能目录：重新扫描并合并。
     if (skillDirs.length > config.skillsDirs.length) {
       discovered = discoverSkills(skillDirs)

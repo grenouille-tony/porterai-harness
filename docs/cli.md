@@ -113,7 +113,7 @@ porterai project s-...    # 与 Web 相同的视图模型
 porterai prompt
 ```
 
-打印分段系统提示词（identity / file-references 以及按需出现的
+打印分段系统提示词（identity、内置插件 `ui:deliverable-file-references` 以及按需出现的
 `tool:read` / `tool:write` / `tool:edit` / `tool:shell` / `tool:web_search` / `tool:web_fetch` / `tool:background` /
 `tool:subagent` / `tool:workflow` 等工具 section）及字符数。
 项目说明（`PORTERAI.md` / `AGENTS.md`）和技能目录现在作为 user-role 上下文消息注入，不在系统

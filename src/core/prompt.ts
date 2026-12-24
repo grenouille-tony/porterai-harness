@@ -3,15 +3,15 @@
  *
  * 设计原则：
  *   - 系统提示词是**有序 section 的集合**，按集中定义的 order 升序拼接；
- *   - 核心只保留最小身份和最终回答/文件引用契约；安全与权限由策略层强制，
- *     项目说明/技能作为上下文消息提供，不再写死全局 policy/scope；
+ *   - 核心只保留最小身份；安全与权限由策略层强制，项目说明/技能作为上下文消息提供，
+ *     最终回复/文件引用指导由插件提供，不再写死全局 policy/scope；
  *   - 工具使用规则由各工具的 promptSections 贡献；
  *   - 工具不可见时不会注入该工具的 section；
  *   - 动态事实（时间、运行事实）仍放在 core/context.ts，不污染稳定 prompt；
  *   - order 不是优先级：它只保证确定性；同名重复会 fail loud。
  *
- * 参考 DSH 的 prompt 分层：核心只保留稳定身份与回复契约，工具指导按工具的
- * order 分散在后面；插件还可以通过 PluginHost.addPromptSection 追加段落。
+ * 参考 DSH 的 prompt 分层：核心只保留稳定身份，工具指导按工具的 order 分散在后面，
+ * 回复/文件引用等产品行为由插件通过 PluginHost.addPromptSection 追加段落。
  */
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -146,24 +146,21 @@ export function loadInstructions(workspace: string, files: readonly string[]): L
   return loaded
 }
 
+function contextModelName(model: string): string {
+  const separator = model.lastIndexOf(':')
+  if (separator < 0) return model
+  const name = model.slice(separator + 1)
+  return name === '' ? model : name
+}
+
 export function defaultSections(): PromptSection[] {
   return [
     {
       name: 'identity',
       order: PROMPT_ORDERS.IDENTITY,
-      text: [
-        '你是 PorterAI Harness 驱动的编码 agent，在用户的工作目录中工作。',
-      ].join('\n'),
-    },
-    {
-      name: 'file-references',
-      order: PROMPT_ORDERS.FILE_REFERENCES,
-      text: [
-        '文件引用：',
-        '- 回答中提及已存在的本地文件时，使用 Markdown 链接 `[文件名](<相对路径>)`；已知行号用 `[文件名](<相对路径#L24>)` 或 `[文件名](<相对路径#L24-L30>)`。',
-        '- 路径优先使用相对当前工作目录；绝对路径按当前沙箱权限处理。文件不存在或只是计划创建的路径不要写成链接。',
-        '- 最终回答先给结论，再补充必要证据；不要逐文件复述实现细节或列出全部改动，除非用户明确要求。',
-        '- 只把实际验证过的结果说成已验证；未验证、未完成或存在风险的事项要明确标注。',
+      text: (ctx) => [
+        'You are an AI agent powered by PorterAI Harness.',
+        `You are a coding agent powered by the ${contextModelName(ctx.model)} model.`,
       ].join('\n'),
     },
   ]

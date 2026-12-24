@@ -50,13 +50,15 @@ test('提示词：核心 section 稳定，工具段落按可见工具注入', ()
   const withoutTools = assemble([])
   assert.deepEqual(
     withoutTools.sections.map((section) => section.name),
-    ['identity', 'file-references'],
+    ['identity'],
   )
   assert.equal(withoutTools.text.includes('文件操作：'), false)
   assert.equal(withoutTools.text.includes('命令执行：'), false)
   assert.equal(withoutTools.text.includes('网页与外部资料：'), false)
   assert.equal(withoutTools.text.includes('硬规则：'), false)
   assert.equal(withoutTools.text.includes('任务范围：'), false)
+  assert.match(withoutTools.text, /You are an AI agent powered by PorterAI Harness\./)
+  assert.match(withoutTools.text, /You are a coding agent powered by the deepseek-flash model\./)
 
   const withBuiltin = assemble(builtinTools)
   const names = withBuiltin.sections.map((section) => section.name)
@@ -71,11 +73,21 @@ test('提示词：核心 section 稳定，工具段落按可见工具注入', ()
   assert.ok(withBuiltin.text.length < 6_000, '默认工具指导应保持精简')
 })
 
-test('提示词：最终回答要求简洁并区分验证状态', () => {
-  const text = sectionText('file-references', builtinTools)
-  assert.equal(text.includes('列出主要输出'), false)
-  assert.match(text, /不要逐文件复述/)
-  assert.match(text, /未验证/)
+test('提示词：deliverable-file-references 插件提供最终回复指导', async () => {
+  const { config, cleanup } = makeConfig()
+  const app = await PorterAI.create(config, { skipMcp: true })
+  try {
+    const assembly = await app.assemblePrompt()
+    assert.ok(assembly.sections.some((section) => section.name === 'ui:deliverable-file-references'))
+    assert.equal(assembly.sections.some((section) => section.name === 'file-references'), false)
+    assert.match(assembly.text, /优先在最终回复中直接展示主要结果，并附上简要说明。/)
+    assert.match(assembly.text, /Markdown 链接/)
+    assert.match(assembly.text, /未验证/)
+    assert.ok(app.plugins.some((plugin) => plugin.name === 'deliverable-file-references'))
+  } finally {
+    await app.close()
+    cleanup()
+  }
 })
 
 test('提示词：项目说明和技能只通过上下文注入，不进入系统提示词', () => {

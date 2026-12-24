@@ -96,7 +96,7 @@ longrun   目标状态机 / 定时补发 / 跨会话检索
 - **事件日志驱动**：`turn/*`、`step/*`、`message`、`tool/*`、`compaction/*`、`approval/*`、`question/*` 全部追加写入 `session.v1.jsonl`。
 - **surface 投影**：压缩用 `replace` 遮蔽旧节点，运行时/时间上下文只追加新快照；旧事件仍可审计。
 - **上下文压缩**：接近 token 预算时真的再调一次模型写摘要；失败自动降级模板，不拖垮整轮。
-- **运行时上下文**：工作目录、沙箱/审批模式、模型、平台只在变化时追加新快照；时间采样独立按 10 分钟间隔注入，不每步写历史。两者都只追加、不改写早期消息，避免破坏模型前缀缓存；旧快照由压缩裁剪。
+- **上下文**：工作目录、沙箱/审批模式、模型、平台、项目说明和技能目录只在变化时追加新快照；时间采样独立按 10 分钟间隔注入，不每步写历史。这些快照都只追加、不改写早期消息，避免破坏模型前缀缓存；压缩遮蔽后稳定上下文会重新注入。
 - **工具顺序**：发给模型的 tools schema 默认按名称字典序排序；可用 `toolOrder` 显式固定面向任务的顺序（含 `<unlisted-tools>` 标记），避免插件/MCP 注册顺序漂移破坏前缀缓存。
 - **本轮改动**：每轮结束自动记录工作区改动（git 仓库内用快照，非 git 工作区捕获 `write_file`/`edit_file` 的修改），写入 log-only 的 `workspace/changes` 事件；Web 对话尾部显示改动卡片，点击文件查看 turn 开始与结束的版本对比。
 - **按需工具指导**：每个工具通过自己的 `promptSections` 提供使用指导，按集中 order 排序，只在工具可见时注入；schema 仍由 API 的 `tools` 字段传递。
@@ -205,7 +205,7 @@ porterai capabilities   # 看到 word_count 工具、code-review 技能、echo M
 | 循环 | 步进、通知、上下文、压缩、模型调用、工具分组 | `src/core/loop.ts` |
 | 账本 | 事件日志、surface、投影、压缩、恢复 | `src/core/session.ts`、`persistence.ts`、`projection.ts` |
 | 边界 | 参数校验、沙箱、命令策略、审批、超时、落盘 | `src/core/pipeline.ts`、`src/security/` |
-| 能力 | 内置工具、插件、技能、MCP、子代理、长时运行 | `src/tools/`、`src/ext/`、`src/multi/`、`src/longrun/` |
+| 能力 | 内置工具、内置/外部插件、技能、MCP、子代理、长时运行 | `src/tools/`、`src/plugins/`、`src/ext/`、`src/multi/`、`src/longrun/` |
 
 更完整的模块表、事件流与持久化格式见 [docs/architecture.md](docs/architecture.md)。
 

@@ -16,8 +16,9 @@
 - 系统提示词：增加按可见工具动态注入的 `tool:fs`、`tool:shell`、`tool:web`、`tool:background`、
   `tool:subagent`、`tool:workflow` 指导段落（文件工具选择、命令失败/超时、网页不可信内容与引用、
   后台任务收集、子代理/工作流协作）；移除硬编码的 `policy`/`scope` 与身份能力/验证说明，
-  只保留最小 identity，具体规则全部由可见工具和扩展贡献；最终回答要求改为简洁的结果/验证导向，
-  不再要求逐文件列出主要输出。
+  只保留最小 identity（改为 DSH 风格英文，并包含实际模型名），具体规则全部由可见工具和扩展贡献；
+  最终回复与文件引用指导提取为默认挂载的内置插件 `deliverable-file-references`
+  （section `ui:deliverable-file-references`）。
 - 上下文迁移：项目说明（`PORTERAI.md` / `AGENTS.md`）和技能目录改为 `instructions-context` /
   `skills-context` 用户上下文快照，不再进入系统提示词；内容变化时追加更新，压缩遮蔽后会在
   下一次请求前重新注入；系统提示词不再因工作区说明或技能变化而失效。

@@ -224,7 +224,7 @@ stdio，一行一条 JSON-RPC 2.0：
 
 ## 提示词段落
 
-内置段落（按 order）：
+默认段落（按 order，含内置插件）：
 
 ```text
 -1000 identity
@@ -242,7 +242,7 @@ stdio，一行一条 JSON-RPC 2.0：
 2800  tool:subagent     （子代理工具可见时）
 2900  tool:workflow     （workflow 可见时）
 5000+ 插件自定义段落
-9000  file-references  （本地文件链接、最终回答简洁性）
+9000  ui:deliverable-file-references  （内置插件：最终回复与文件引用指导）
 ```
 
 段落名不能重复；空段落会被丢弃。顺序由集中定义的 `PROMPT_ORDERS` 决定，和插件加载顺序无关；
@@ -253,6 +253,8 @@ stdio，一行一条 JSON-RPC 2.0：
 项目说明（`PORTERAI.md` / `AGENTS.md`）和技能目录作为 `instructions-context` /
 `skills-context` 用户上下文消息注入，不占用系统提示词段落；`PROMPT_ORDERS.INSTRUCTIONS` /
 `PROMPT_ORDERS.SKILLS` 排序槽也保留给插件使用。
+`deliverable-file-references` 是默认挂载的内置插件，对应 DSH 的
+`deliverable-file-references`；它通过 `ui:deliverable-file-references` section 贡献最终回复指导。
 
 工具指导示例：
 

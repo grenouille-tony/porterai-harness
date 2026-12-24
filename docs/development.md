@@ -41,6 +41,7 @@ src/
   core/       事件、会话、持久化、循环、流水线、提示词、压缩、投影、并发
   llm/        adapter 契约、OpenAI 兼容实现、SSE、离线适配器、provider 预设
   tools/      工具契约、文件、命令、网页、计划、记忆、技能
+  plugins/    默认挂载的内置插件（如 deliverable-file-references）
   security/   沙箱、观测、策略、审批、脱敏、spill
   ext/        注册表、插件、技能、MCP（transport/client/bridge/sample）
   multi/      任务、子代理、workflow、多智能体工具

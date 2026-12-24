@@ -62,6 +62,9 @@
 
 ### Fixed
 
+- 交互提问：Web 提问弹窗提交失败时不再静默关闭并丢失问题；处理 `question-settled` SSE 与
+  POST 响应的竞态，避免连续问题时丢掉下一题；修复单问题输入框按 Enter 直接关闭
+  `method="dialog"` 表单却不提交的问题。
 - 缓存：maxSteps 收尾不再把请求的 tools 设为空，改为保留 tools 声明并忽略收尾阶段的工具调用，
   避免收尾时整个请求前缀缓存失效。
 - 缓存/思考：DeepSeek 携带 tools 的请求按 API 要求回传历史 `reasoning_content`，

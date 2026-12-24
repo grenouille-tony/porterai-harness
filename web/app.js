@@ -199,6 +199,11 @@ function bindEvents() {
   })
   el('question-submit').addEventListener('click', () => void submitQuestion(false))
   el('question-skip').addEventListener('click', () => void submitQuestion(true))
+  el('question-form').addEventListener('submit', (event) => {
+    // 单问题弹窗在输入框按 Enter 会触发隐式提交；必须拦截，否则 method="dialog" 会静默关闭弹窗。
+    event.preventDefault()
+    void submitQuestion(false)
+  })
   el('question-dialog').addEventListener('cancel', (event) => {
     // Esc 不静默关掉：要么提交回答、要么显式跳过；决定必须写进日志。
     event.preventDefault()
@@ -1154,7 +1159,7 @@ function connectStream(id) {
   stream.addEventListener('question-settled', (event) => {
     const data = JSON.parse(event.data)
     state.questions = state.questions.filter((entry) => entry.id !== data.questionId)
-    if (state.currentQuestion?.id === data.questionId) closeQuestion()
+    closeQuestion(data.questionId)
   })
   stream.addEventListener('error', (event) => {
     try {
@@ -1805,15 +1810,24 @@ async function submitQuestion(skipAll) {
       method: 'POST',
       body: JSON.stringify({ answers }),
     })
+    closeQuestion(current.id)
   } catch (error) {
-    toast(`提交回答失败：${error.message}`, 'error')
-  } finally {
-    closeQuestion()
+    const message = error instanceof Error ? error.message : String(error)
+    // 404 表示问题已被其他页面/超时结算；其他错误保留弹窗，让用户重试。
+    if (message.startsWith('404 ')) {
+      toast('这个问题已经被处理或已超时', 'info')
+      closeQuestion(current.id)
+      return
+    }
+    toast(`提交回答失败：${message}`, 'error')
   }
 }
 
-function closeQuestion() {
-  el('question-dialog').close()
+function closeQuestion(questionId) {
+  // settled SSE 可能先于 POST 响应到达；只有当前问题匹配时才关闭并切到下一题。
+  if (questionId !== undefined && state.currentQuestion?.id !== questionId) return
+  const dialog = el('question-dialog')
+  if (dialog.open) dialog.close()
   state.currentQuestion = null
   showNextQuestion()
 }

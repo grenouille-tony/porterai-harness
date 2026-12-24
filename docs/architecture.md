@@ -103,6 +103,10 @@ CLI / Web 收到 TurnResult
 系统提示词变化时，新事件用 `surfaceOp: replace` 替换旧 system 节点，因此模型历史只保留当前版本，
 而原始日志仍保留旧版本供轨迹对比。
 
+轨迹投影 `projectTrajectory` 支持按 `seq` 窗口分页（`limit` / `from` / `before`）：HTTP 接口
+默认只返回最新一页（50 条），Web UI 通过 `before` 游标按需加载更早的历史，并用 `from`
+刷新已经加载的区间；`hasMore` / `nextBefore` 由完整投影计算，保证分页结果与全量投影一致。
+
 ### 运行时上下文
 
 动态信息不是系统提示词（系统提示词要稳定以命中前缀缓存），而是追加的 `user/message`，分两类：

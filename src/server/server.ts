@@ -23,7 +23,7 @@ import { PorterAI } from '../app.js'
 import type { SessionRuntime } from '../runtime.js'
 import { project } from '../core/projection.js'
 import type { QuestionAnswer } from '../core/types.js'
-import { projectTrajectory } from '../core/trajectory.js'
+import { projectTrajectory, type TrajectoryWindowOptions } from '../core/trajectory.js'
 import { getRequestDetail } from '../core/requests.js'
 import { describeError, HarnessError } from '../core/errors.js'
 import { redact } from '../security/redact.js'
@@ -71,6 +71,8 @@ interface ManagedSession {
 
 const MAX_BODY = 2 * 1024 * 1024
 const MAX_CONCURRENT_RUNS = 4
+const TRAJECTORY_PAGE_SIZE = 50
+const TRAJECTORY_MAX_PAGE_SIZE = 500
 
 interface SettingsBody {
   provider?: string
@@ -565,7 +567,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
       }
       if (req.method === 'GET' && suffix === '/trajectory') {
         const runtime = await getRuntime(id)
-        sendJson(res, 200, projectTrajectory(runtime.session))
+        sendJson(res, 200, projectTrajectory(runtime.session, parseTrajectoryWindow(url.searchParams)))
         return
       }
       if (req.method === 'GET' && suffix.startsWith('/requests/')) {
@@ -766,6 +768,38 @@ function isAuthorized(req: IncomingMessage, url: URL, token: string | undefined)
   const header = req.headers.authorization ?? ''
   if (header === `Bearer ${token}`) return true
   return url.searchParams.get('token') === token
+}
+
+/** 解析轨迹分页参数：默认只返回最新一页；`from` 用于刷新已加载区间，`before` 用于加载更早历史。 */
+function parseTrajectoryWindow(params: URLSearchParams): TrajectoryWindowOptions {
+  const parseSeq = (name: string): number | undefined => {
+    const raw = params.get(name)
+    if (raw === null || raw === '') return undefined
+    const value = Number(raw)
+    if (!Number.isSafeInteger(value) || value < 0) throw new HttpError(400, `${name} 必须是非负整数`)
+    return value
+  }
+  const from = parseSeq('from')
+  const before = parseSeq('before')
+  if (from !== undefined && before !== undefined && from >= before) {
+    throw new HttpError(400, 'from 必须小于 before')
+  }
+  const rawLimit = params.get('limit')
+  if (rawLimit === null || rawLimit === '') {
+    return {
+      ...(from === undefined ? {} : { from }),
+      ...(before === undefined ? {} : { before }),
+      // 带 from 的请求会一次返回已加载区间；其余请求默认只取最新一页。
+      ...(from === undefined ? { limit: TRAJECTORY_PAGE_SIZE } : {}),
+    }
+  }
+  const limit = Number(rawLimit)
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new HttpError(400, 'limit 必须是正整数')
+  return {
+    ...(from === undefined ? {} : { from }),
+    ...(before === undefined ? {} : { before }),
+    limit: Math.min(TRAJECTORY_MAX_PAGE_SIZE, limit),
+  }
 }
 
 /** 校验 Web 提交的回答：[{id, selected: string[], custom?}]。 */

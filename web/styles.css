@@ -1957,6 +1957,32 @@ html[data-theme="light"] .toast {
   margin: 0 auto;
 }
 
+.trajectory-history {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 12px;
+}
+
+.trajectory-history-button {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--muted);
+  font-size: 11.5px;
+  padding: 4px 14px;
+  cursor: pointer;
+}
+
+.trajectory-history-button:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.trajectory-history-button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
 .trajectory-empty {
   margin: 12vh auto 0;
   max-width: 520px;

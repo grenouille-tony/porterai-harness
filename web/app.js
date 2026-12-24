@@ -88,6 +88,9 @@ const state = {
   themeMode: 'dark',
   tab: 'chat',
   trajectory: null,
+  trajectoryLoading: false,
+  trajectoryDirty: false,
+  trajectoryRequest: 0,
   promptDialog: null,
 }
 
@@ -110,6 +113,8 @@ const liveReasoningEl = el('live-reasoning')
 const liveReasoningTextEl = el('live-reasoning-text')
 const trajectoryView = el('trajectory-view')
 const trajectoryItemsEl = el('trajectory-items')
+const TRAJECTORY_PAGE_SIZE = 50
+const TRAJECTORY_LOAD_TOP_PX = 80
 
 /* ───────────────────────────── 启动 ───────────────────────────── */
 
@@ -134,7 +139,10 @@ async function boot() {
     renderEmpty()
   }
   applyTabVisibility()
-  if (state.tab === 'trajectory') renderTrajectory()
+  if (state.tab === 'trajectory') {
+    renderTrajectory()
+    scrollTrajectoryToBottom()
+  }
   autoResize()
 }
 
@@ -237,6 +245,14 @@ function bindEvents() {
   transcript.addEventListener('scroll', () => {
     state.pinned = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 120
   })
+  trajectoryView.addEventListener('scroll', () => {
+    if (state.tab !== 'trajectory') return
+    const trajectory = state.trajectory
+    if (trajectory === null || !trajectory.hasMore) return
+    if (trajectory.loadingOlder || state.trajectoryLoading) return
+    if (trajectoryView.scrollTop > TRAJECTORY_LOAD_TOP_PX) return
+    void loadEarlierTrajectory()
+  })
 
   document.querySelectorAll('[data-prompt]').forEach((button) => {
     button.addEventListener('click', () => {
@@ -305,6 +321,9 @@ async function createSession() {
 async function openSession(id) {
   state.sessionId = id
   state.trajectory = null
+  state.trajectoryLoading = false
+  state.trajectoryDirty = false
+  state.trajectoryRequest += 1
   state.promptDialog = null
   localStorage.setItem('porterai.lastSession', id)
   el('sidebar').classList.remove('open')
@@ -397,21 +416,183 @@ function applyTabVisibility() {
 
 async function loadTrajectory() {
   if (state.sessionId === '') {
-    state.trajectory = { items: [] }
-    renderTrajectory()
+    state.trajectory = { items: [], hasMore: false, loadingOlder: false }
+    if (state.tab === 'trajectory') renderTrajectory()
     return
   }
+  if (state.trajectory === null) {
+    if (state.trajectoryLoading) return
+    await loadInitialTrajectory()
+    return
+  }
+  await refreshTrajectory()
+}
+
+async function loadInitialTrajectory() {
+  const sessionId = state.sessionId
+  const request = ++state.trajectoryRequest
+  state.trajectoryLoading = true
   try {
-    state.trajectory = await api(`/api/sessions/${state.sessionId}/trajectory`)
-    if (state.tab === 'trajectory') renderTrajectory()
+    const data = await api(
+      `/api/sessions/${encodeURIComponent(sessionId)}/trajectory?limit=${TRAJECTORY_PAGE_SIZE}`,
+    )
+    if (state.sessionId !== sessionId || request !== state.trajectoryRequest) return
+    state.trajectory = {
+      items: sortTrajectoryItems(data.items ?? []),
+      hasMore: data.hasMore === true,
+      loadingOlder: false,
+    }
+    state.trajectoryDirty = false
+    if (state.tab === 'trajectory') {
+      renderTrajectory()
+      scrollTrajectoryToBottom()
+    }
   } catch (error) {
-    showBanner(`轨迹加载失败：${error.message}`)
+    if (state.sessionId === sessionId && request === state.trajectoryRequest) {
+      showBanner(`轨迹加载失败：${error.message}`)
+    }
+  } finally {
+    if (request === state.trajectoryRequest) state.trajectoryLoading = false
   }
 }
 
-function renderTrajectory() {
+async function refreshTrajectory() {
+  const current = state.trajectory
+  if (current === null || state.sessionId === '') return
+  if (state.trajectoryLoading || current.loadingOlder) {
+    state.trajectoryDirty = true
+    return
+  }
+  const sessionId = state.sessionId
+  const request = ++state.trajectoryRequest
+  const oldest = current.items[0]?.seq
+  const query = oldest === undefined ? `limit=${TRAJECTORY_PAGE_SIZE}` : `from=${oldest}`
+  state.trajectoryLoading = true
+  try {
+    const data = await api(`/api/sessions/${encodeURIComponent(sessionId)}/trajectory?${query}`)
+    if (state.sessionId !== sessionId || state.trajectory !== current || request !== state.trajectoryRequest) {
+      return
+    }
+    const pinned = trajectoryPinned()
+    current.items = sortTrajectoryItems(data.items ?? [])
+    current.hasMore = data.hasMore === true
+    state.trajectoryDirty = false
+    if (state.tab === 'trajectory') {
+      renderTrajectory({ keepScroll: true })
+      if (pinned) scrollTrajectoryToBottom()
+    }
+  } catch (error) {
+    if (state.sessionId === sessionId && request === state.trajectoryRequest) {
+      showBanner(`轨迹加载失败：${error.message}`)
+    }
+  } finally {
+    if (request === state.trajectoryRequest) {
+      state.trajectoryLoading = false
+      if (state.trajectoryDirty) {
+        state.trajectoryDirty = false
+        void refreshTrajectory()
+      }
+    }
+  }
+}
+
+async function loadEarlierTrajectory() {
+  const current = state.trajectory
+  if (current === null || state.sessionId === '') return false
+  if (!current.hasMore || current.loadingOlder || state.trajectoryLoading) return false
+  const oldest = current.items[0]?.seq
+  if (oldest === undefined) return false
+  const sessionId = state.sessionId
+  current.loadingOlder = true
+  if (state.tab === 'trajectory') renderTrajectory({ keepScroll: true })
+  try {
+    const data = await api(
+      `/api/sessions/${encodeURIComponent(sessionId)}/trajectory?before=${oldest}&limit=${TRAJECTORY_PAGE_SIZE}`,
+    )
+    if (state.sessionId !== sessionId || state.trajectory !== current) return false
+    const anchor = {
+      scrollTop: trajectoryView.scrollTop,
+      scrollHeight: trajectoryView.scrollHeight,
+    }
+    current.items = mergeTrajectoryItems(data.items ?? [], current.items)
+    current.hasMore = data.hasMore === true
+    current.loadingOlder = false
+    if (state.tab === 'trajectory') renderTrajectory({ prepend: anchor })
+    return true
+  } catch (error) {
+    if (state.sessionId === sessionId) showBanner(`更早的轨迹加载失败：${error.message}`)
+    return false
+  } finally {
+    if (state.sessionId === sessionId && state.trajectory === current) {
+      if (current.loadingOlder) {
+        current.loadingOlder = false
+        if (state.tab === 'trajectory') renderTrajectory({ keepScroll: true })
+      }
+      if (state.trajectoryDirty) {
+        state.trajectoryDirty = false
+        void refreshTrajectory()
+      }
+    }
+  }
+}
+
+/** 打开历史提示词差异前，按需向前加载包含目标 seq 的页面。 */
+async function ensureTrajectoryItem(seq) {
+  let guard = 0
+  while (
+    state.trajectory !== null
+    && findTrajectoryItem(seq) === undefined
+    && state.trajectory.hasMore
+    && guard < 100
+  ) {
+    if (!(await loadEarlierTrajectory())) break
+    guard += 1
+  }
+  return findTrajectoryItem(seq)
+}
+
+function findTrajectoryItem(seq) {
+  return state.trajectory?.items.find((item) => item.seq === seq)
+}
+
+function sortTrajectoryItems(items) {
+  return [...items].sort((a, b) => a.seq - b.seq)
+}
+
+function mergeTrajectoryItems(items, existing) {
+  const bySeq = new Map()
+  for (const item of existing) bySeq.set(item.seq, item)
+  for (const item of items) bySeq.set(item.seq, item)
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
+}
+
+function trajectoryPinned() {
+  return trajectoryView.scrollHeight - trajectoryView.scrollTop - trajectoryView.clientHeight < 120
+}
+
+function scrollTrajectoryToBottom() {
+  trajectoryView.scrollTop = trajectoryView.scrollHeight
+}
+
+function renderTrajectory({ keepScroll = false, prepend = null } = {}) {
+  const previousTop = trajectoryView.scrollTop
   trajectoryItemsEl.replaceChildren()
   const items = state.trajectory?.items ?? []
+  const hasMore = state.trajectory?.hasMore === true
+  const loadingOlder = state.trajectory?.loadingOlder === true
+  if (hasMore || loadingOlder) {
+    const history = document.createElement('div')
+    history.className = 'trajectory-history'
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'trajectory-history-button'
+    button.id = 'trajectory-load-earlier'
+    button.disabled = loadingOlder || state.trajectoryLoading
+    button.textContent = loadingOlder ? '正在加载更早的历史…' : '加载更早的历史'
+    button.addEventListener('click', () => void loadEarlierTrajectory())
+    history.appendChild(button)
+    trajectoryItemsEl.appendChild(history)
+  }
   if (items.length === 0) {
     const empty = document.createElement('div')
     empty.className = 'trajectory-empty'
@@ -419,24 +600,29 @@ function renderTrajectory() {
       ? '还没有会话。发送一条消息后，这里会显示系统提示词、上下文、思考和工具调用。'
       : '还没有轨迹。发送一条消息后，这里会显示系统提示词、上下文、思考和工具调用。'
     trajectoryItemsEl.appendChild(empty)
-    return
-  }
-  const ordered = [...items].sort((a, b) => a.seq - b.seq)
-  const promptSeqs = ordered.filter((item) => item.kind === 'prompt').map((item) => item.seq)
-  let lastTurn = null
-  for (const item of ordered) {
-    if (item.turn !== null && item.turn !== lastTurn) {
-      lastTurn = item.turn
-      const turn = document.createElement('div')
-      turn.className = 'trajectory-turn'
-      turn.textContent = `第 ${item.turn} 轮`
-      trajectoryItemsEl.appendChild(turn)
+  } else {
+    const ordered = [...items].sort((a, b) => a.seq - b.seq)
+    const promptSeqs = ordered.filter((item) => item.kind === 'prompt').map((item) => item.seq)
+    let lastTurn = null
+    for (const item of ordered) {
+      if (item.turn !== null && item.turn !== lastTurn) {
+        lastTurn = item.turn
+        const turn = document.createElement('div')
+        turn.className = 'trajectory-turn'
+        turn.textContent = `第 ${item.turn} 轮`
+        trajectoryItemsEl.appendChild(turn)
+      }
+      const previousPromptSeq =
+        item.kind === 'prompt'
+          ? item.previousSeq ?? promptSeqs[promptSeqs.indexOf(item.seq) - 1] ?? null
+          : null
+      trajectoryItemsEl.appendChild(renderTrajectoryRow(item, previousPromptSeq))
     }
-    const previousPromptSeq =
-      item.kind === 'prompt'
-        ? promptSeqs[promptSeqs.indexOf(item.seq) - 1] ?? null
-        : null
-    trajectoryItemsEl.appendChild(renderTrajectoryRow(item, previousPromptSeq))
+  }
+  if (prepend !== null) {
+    trajectoryView.scrollTop = prepend.scrollTop + trajectoryView.scrollHeight - prepend.scrollHeight
+  } else if (keepScroll) {
+    trajectoryView.scrollTop = previousTop
   }
 }
 
@@ -488,9 +674,9 @@ function renderTrajectoryRow(item, previousPromptSeq) {
     hint.textContent = '查看详情 →'
     button.append(title, meta, hint)
     if (item.change !== 'initial') {
-      button.addEventListener('click', () => openPromptDialog(item.seq, 'update', previousPromptSeq))
+      button.addEventListener('click', () => void openPromptDialog(item.seq, 'update', previousPromptSeq))
     } else {
-      button.addEventListener('click', () => openPromptDialog(item.seq, 'system', previousPromptSeq))
+      button.addEventListener('click', () => void openPromptDialog(item.seq, 'system', previousPromptSeq))
     }
     body.appendChild(button)
   } else if (item.kind === 'user') {
@@ -666,11 +852,14 @@ function contextLabel(source) {
 
 let promptDialogState = null
 
-function openPromptDialog(seq, tab, previousSeq = null) {
-  const items = state.trajectory?.items ?? []
-  const item = items.find((candidate) => candidate.kind === 'prompt' && candidate.seq === seq)
-  if (item === undefined) return
-  const previous = previousSeq === null ? undefined : items.find((candidate) => candidate.kind === 'prompt' && candidate.seq === previousSeq)
+async function openPromptDialog(seq, tab, previousSeq = null) {
+  if (tab === 'update' && previousSeq !== null && findTrajectoryItem(previousSeq) === undefined) {
+    await ensureTrajectoryItem(previousSeq)
+  }
+  const item = findTrajectoryItem(seq)
+  if (item === undefined || item.kind !== 'prompt') return
+  const previousItem = previousSeq === null ? undefined : findTrajectoryItem(previousSeq)
+  const previous = previousItem?.kind === 'prompt' ? previousItem : undefined
   promptDialogState = { item, previous, tab }
   el('prompt-dialog').showModal()
   renderPromptDialog()
@@ -783,7 +972,7 @@ function renderPromptUpdate(item, previous) {
   if (previous === undefined) {
     const note = document.createElement('p')
     note.className = 'muted'
-    note.textContent = '这是首个提示词快照。'
+    note.textContent = item.change === 'initial' ? '这是首个提示词快照。' : '更早的提示词版本尚未加载。'
     wrapper.appendChild(note)
     return wrapper
   }
@@ -1313,6 +1502,12 @@ function renderItem(item) {
     text.textContent = item.text
     node.append(badge, text)
     return node
+  }
+  if (item.kind !== 'compaction') {
+    const unknown = document.createElement('div')
+    unknown.className = 'notice'
+    unknown.textContent = `未知视图条目：${String(item.kind)}`
+    return unknown
   }
   const node = document.createElement('div')
   node.className = 'compaction'

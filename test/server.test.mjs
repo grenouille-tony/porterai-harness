@@ -53,6 +53,23 @@ test('server：健康检查 / 配置 / 会话 / 运行 / 投影', async () => {
     const trajectory = await trajectoryResponse.json()
     assert.ok(trajectory.items.some((item) => item.kind === 'prompt' && item.change === 'initial'))
     assert.ok(trajectory.items.some((item) => item.kind === 'assistant'))
+    assert.equal(trajectory.hasMore, false)
+    const latestPage = await (await fetch(`${base}/api/sessions/${created.id}/trajectory?limit=1`)).json()
+    assert.equal(latestPage.items.length, 1)
+    assert.equal(latestPage.hasMore, true)
+    assert.equal(latestPage.nextBefore, latestPage.items[0].seq)
+    const olderPage = await (
+      await fetch(`${base}/api/sessions/${created.id}/trajectory?before=${latestPage.nextBefore}&limit=50`)
+    ).json()
+    assert.ok(olderPage.items.length > 0)
+    assert.ok(olderPage.items.every((item) => item.seq < latestPage.nextBefore))
+    assert.equal(olderPage.hasMore, false)
+    assert.deepEqual(
+      [...olderPage.items, ...latestPage.items].map((item) => item.seq).sort((a, b) => a - b),
+      trajectory.items.map((item) => item.seq).sort((a, b) => a - b),
+    )
+    assert.equal((await fetch(`${base}/api/sessions/${created.id}/trajectory?limit=0`)).status, 400)
+    assert.equal((await fetch(`${base}/api/sessions/${created.id}/trajectory?before=abc`)).status, 400)
     const requestItem = trajectory.items.find((item) => item.kind === 'request')
     assert.ok(requestItem !== undefined)
     const requestResponse = await fetch(

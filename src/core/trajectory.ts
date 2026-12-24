@@ -3,6 +3,9 @@
  *
  * 与聊天投影不同：这里读取原始事件日志，保留 system prompt 版本、上下文注入/替换、
  * 思考、工具调用与结果、压缩边界。它不改变模型输入，也不依赖客户端已经加载了哪些行。
+ *
+ * 轨迹可能很长：`projectTrajectory` 支持按 seq 窗口分页（limit / before / from），
+ * 默认调用仍返回完整轨迹；HTTP 接口默认只返回最新一页，Web UI 再按需加载更早的历史。
  */
 
 import type { PromptSectionSnapshot, SessionEvent } from './events.js'
@@ -25,6 +28,8 @@ export interface TrajectoryPromptItem {
   /** 当前生效的完整工具定义；旧会话从未记录 header 时没有此字段。 */
   tools?: ToolSpec[]
   toolsRecorded: boolean
+  /** 上一个提示词版本的 seq（用于分页未加载时定位差异基线）；初始版本没有此字段。 */
+  previousSeq?: number
 }
 
 export interface TrajectoryRequestItem {
@@ -119,6 +124,19 @@ export type TrajectoryItem =
 
 export interface TrajectoryView {
   items: TrajectoryItem[]
+  /** 返回条目之前是否还有更早的轨迹记录。 */
+  hasMore: boolean
+  /** 继续加载更早一页时的游标（当前页最旧条目的 seq）；只在 hasMore 为 true 时提供。 */
+  nextBefore?: number
+}
+
+export interface TrajectoryWindowOptions {
+  /** 只包含 seq >= from 的记录（包含端点）；用于刷新已加载的区间。 */
+  from?: number
+  /** 只包含 seq < before 的记录（不包含端点）；用于加载更早的一页。 */
+  before?: number
+  /** 最多保留窗口中最新的多少条记录；省略表示不按条数截断。 */
+  limit?: number
 }
 
 interface PendingPrompt {
@@ -132,11 +150,35 @@ interface PendingPrompt {
 
 /**
  * 从完整会话日志构建只读轨迹。结果只依赖事件，不修改 session，也不调用模型。
+ * 传入 window 时只收集窗口内的条目；hasMore/nextBefore 仍按完整轨迹计算。
  */
-export function projectTrajectory(session: SessionLog): TrajectoryView {
+export function projectTrajectory(
+  session: SessionLog,
+  options: TrajectoryWindowOptions = {},
+): TrajectoryView {
+  const from = options.from ?? 0
+  const before = options.before ?? Number.POSITIVE_INFINITY
+  const limit = options.limit
   const items: TrajectoryItem[] = []
-  const toolIndex = new Map<string, number>()
+  /** 每个 callId 在窗口内对应的 tool 条目；null 表示调用在窗口外（结果不再生成新条目）。 */
+  const toolIndex = new Map<string, TrajectoryToolItem | null>()
   const replacedBy = new Map<number, number>()
+  let minItemSeq: number | undefined
+
+  const inWindow = (seq: number): boolean => seq >= from && seq < before
+  const noteSeq = (seq: number): void => {
+    if (minItemSeq === undefined || seq < minItemSeq) minItemSeq = seq
+  }
+  const pushItem = (item: TrajectoryItem): void => {
+    items.push(item)
+    if (limit !== undefined && items.length > limit) items.shift()
+  }
+  const addItem = (seq: number, create: () => TrajectoryItem): void => {
+    noteSeq(seq)
+    if (!inWindow(seq)) return
+    pushItem(create())
+  }
+
   for (const event of session.events) {
     const surfaceOp = event.surfaceOp
     if (surfaceOp !== undefined && surfaceOp !== 'append') {
@@ -149,32 +191,38 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
   let currentSystem: { text: string; sections?: PromptSectionSnapshot[] } | null = null
   let currentTools: ToolSpec[] | undefined
   let toolsRecorded = false
-  let lastPrompt: TrajectoryPromptItem | undefined
+  let hasPrompt = false
+  let lastPromptSeq: number | undefined
   let pending: PendingPrompt | undefined
 
   const flushPrompt = (): void => {
     if (pending === undefined) return
-    const change: PromptChangeKind = lastPrompt === undefined
+    const change: PromptChangeKind = !hasPrompt
       ? 'initial'
       : pending.system && pending.tools
         ? 'system-and-tools'
         : pending.system
           ? 'system'
           : 'tools'
-    const item: TrajectoryPromptItem = {
-      kind: 'prompt',
-      seq: pending.seq,
-      time: pending.time,
-      turn: pending.turn,
-      step: pending.step,
-      change,
-      system: currentSystem?.text ?? null,
-      ...(currentSystem?.sections === undefined ? {} : { sections: currentSystem.sections }),
-      ...(currentTools === undefined ? {} : { tools: currentTools }),
-      toolsRecorded,
+    const seq = pending.seq
+    noteSeq(seq)
+    if (inWindow(seq)) {
+      pushItem({
+        kind: 'prompt',
+        seq,
+        time: pending.time,
+        turn: pending.turn,
+        step: pending.step,
+        change,
+        system: currentSystem?.text ?? null,
+        ...(currentSystem?.sections === undefined ? {} : { sections: currentSystem.sections }),
+        ...(currentTools === undefined ? {} : { tools: currentTools }),
+        toolsRecorded,
+        ...(lastPromptSeq === undefined ? {} : { previousSeq: lastPromptSeq }),
+      })
     }
-    items.push(item)
-    lastPrompt = item
+    hasPrompt = true
+    lastPromptSeq = seq
     pending = undefined
   }
 
@@ -219,7 +267,7 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
       }
       case 'request': {
         flushPrompt()
-        items.push({
+        addItem(event.seq, () => ({
           kind: 'request',
           seq: event.seq,
           time: event.time,
@@ -227,7 +275,7 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
           step: event.data.step,
           requestId: event.data.requestId,
           headerSeq: event.data.headerSeq,
-        })
+        }))
         break
       }
       case 'user/message': {
@@ -235,10 +283,17 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
         const source = event.data.source
         if (source === 'compact-checkpoint') break
         if (source === 'user') {
-          items.push({ kind: 'user', seq: event.seq, time: event.time, turn, step, text: event.data.text })
+          addItem(event.seq, () => ({
+            kind: 'user',
+            seq: event.seq,
+            time: event.time,
+            turn,
+            step,
+            text: event.data.text,
+          }))
         } else {
           const replaced = replacedBy.get(event.seq)
-          items.push({
+          addItem(event.seq, () => ({
             kind: 'context',
             seq: event.seq,
             time: event.time,
@@ -248,7 +303,7 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
             text: event.data.text,
             active: replaced === undefined,
             ...(replaced === undefined ? {} : { replacedBy: replaced }),
-          })
+          }))
         }
         break
       }
@@ -256,7 +311,7 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
         flushPrompt()
         const reasoning = event.data.reasoning?.trim() ?? ''
         if (event.data.text.trim() !== '' || reasoning !== '') {
-          items.push({
+          addItem(event.seq, () => ({
             kind: 'assistant',
             seq: event.seq,
             time: event.time,
@@ -266,12 +321,17 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
             ...(reasoning === '' ? {} : { reasoning }),
             ...(event.data.model === undefined ? {} : { model: event.data.model }),
             ...(event.data.usage === undefined ? {} : { usage: event.data.usage }),
-          })
+          }))
         }
         break
       }
       case 'tool/call': {
         flushPrompt()
+        noteSeq(event.seq)
+        if (!inWindow(event.seq)) {
+          toolIndex.set(event.data.callId, null)
+          break
+        }
         const item: TrajectoryToolItem = {
           kind: 'tool',
           seq: event.seq,
@@ -283,42 +343,43 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
           args: event.data.args,
           status: 'running',
         }
-        toolIndex.set(event.data.callId, items.length)
-        items.push(item)
+        toolIndex.set(event.data.callId, item)
+        pushItem(item)
         break
       }
       case 'tool/result': {
-        const index = toolIndex.get(event.data.callId)
-        const existing = index === undefined ? undefined : items[index]
-        if (existing?.kind === 'tool') {
-          existing.status = event.data.isError ? 'error' : 'ok'
-          existing.result = event.data.content
-          if (event.data.metadata !== undefined) existing.metadata = event.data.metadata
-          existing.time = event.time
-          if (event.data.durationMs !== undefined) existing.durationMs = event.data.durationMs
-          if (event.data.error !== undefined) existing.errorCode = event.data.error.code
-        } else {
-          items.push({
-            kind: 'tool',
-            seq: event.seq,
-            time: event.time,
-            turn: event.data.turn,
-            step: event.data.step,
-            callId: event.data.callId,
-            name: event.data.name,
-            args: '',
-            status: event.data.isError ? 'error' : 'ok',
-            result: event.data.content,
-            ...(event.data.metadata === undefined ? {} : { metadata: event.data.metadata }),
-            ...(event.data.durationMs === undefined ? {} : { durationMs: event.data.durationMs }),
-            ...(event.data.error === undefined ? {} : { errorCode: event.data.error.code }),
-          })
+        if (toolIndex.has(event.data.callId)) {
+          const existing = toolIndex.get(event.data.callId)
+          if (existing !== undefined && existing !== null) {
+            existing.status = event.data.isError ? 'error' : 'ok'
+            existing.result = event.data.content
+            if (event.data.metadata !== undefined) existing.metadata = event.data.metadata
+            existing.time = event.time
+            if (event.data.durationMs !== undefined) existing.durationMs = event.data.durationMs
+            if (event.data.error !== undefined) existing.errorCode = event.data.error.code
+          }
+          break
         }
+        addItem(event.seq, () => ({
+          kind: 'tool',
+          seq: event.seq,
+          time: event.time,
+          turn: event.data.turn,
+          step: event.data.step,
+          callId: event.data.callId,
+          name: event.data.name,
+          args: '',
+          status: event.data.isError ? 'error' : 'ok',
+          result: event.data.content,
+          ...(event.data.metadata === undefined ? {} : { metadata: event.data.metadata }),
+          ...(event.data.durationMs === undefined ? {} : { durationMs: event.data.durationMs }),
+          ...(event.data.error === undefined ? {} : { errorCode: event.data.error.code }),
+        }))
         break
       }
       case 'compaction/summary': {
         flushPrompt()
-        items.push({
+        addItem(event.seq, () => ({
           kind: 'compaction',
           seq: event.seq,
           time: event.time,
@@ -326,13 +387,13 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
           step,
           summary: event.data.summary,
           shadowed: event.data.shadowedSeqs.length,
-        })
+        }))
         break
       }
       case 'compaction/end': {
         if (event.data.error !== undefined) {
           flushPrompt()
-          items.push({
+          addItem(event.seq, () => ({
             kind: 'notice',
             seq: event.seq,
             time: event.time,
@@ -340,7 +401,7 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
             step,
             source: 'compaction-error',
             text: `压缩失败：${event.data.error}`,
-          })
+          }))
         }
         break
       }
@@ -349,5 +410,11 @@ export function projectTrajectory(session: SessionLog): TrajectoryView {
     }
   }
   flushPrompt()
-  return { items }
+  const first = items[0]
+  const hasMore = first !== undefined && minItemSeq !== undefined && minItemSeq < first.seq
+  return {
+    items,
+    hasMore,
+    ...(hasMore && first !== undefined ? { nextBefore: first.seq } : {}),
+  }
 }

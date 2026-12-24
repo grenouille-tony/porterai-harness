@@ -20,6 +20,9 @@
   页签、系统提示词/工具定义快照、更新差异面板、上下文 current/replaced 状态、思考与工具时间线。
   `system/message` 记录 sections 快照；系统提示词变化改为 `replace` 旧节点，`request/header` 记录
   provider/model 与完整工具定义，供工具变化的 diff 和后续请求审计复用。
+- 轨迹分页：`/api/sessions/:id/trajectory` 与 Web 轨迹视图默认只加载最新一页（50 条），
+  通过 `before` 游标按需加载更早的历史、用 `from` 刷新已加载区间；Web 顶部提供「加载更早的历史」
+  按钮，滚动到顶部自动加载并保持滚动位置，历史提示词差异会自动补载更早页面。
 - 请求检查：新增每次模型调用的 `request` 边界事件与 `/api/sessions/:id/requests/:requestId`，
   按请求前缀重放当时的 system/messages/tools/采样配置；轨迹中每步可打开「模型输入 / HTTP 请求体」，
   HTTP body 与 OpenAI 适配器共用同一序列化函数，且不包含 API key。
@@ -66,6 +69,8 @@
 
 ### Fixed
 
+- Web：未知视图条目不再落入压缩卡片的渲染分支；修复旧前端加载新 `changes` 条目时
+  显示“压缩：遮蔽 undefined 个节点”的误导性提示。
 - 交互提问：Web 提问弹窗提交失败时不再静默关闭并丢失问题；处理 `question-settled` SSE 与
   POST 响应的竞态，避免连续问题时丢掉下一题；修复单问题输入框按 Enter 直接关闭
   `method="dialog"` 表单却不提交的问题。

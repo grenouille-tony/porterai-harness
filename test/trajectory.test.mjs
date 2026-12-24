@@ -83,6 +83,7 @@ test('轨迹：初始系统提示词、工具、上下文替换、思考、工�
   assert.equal(prompts[1].change, 'system-and-tools')
   assert.equal(prompts[1].system, 'SYS TWO')
   assert.equal(prompts[1].tools?.length, 1)
+  assert.equal(prompts[1].previousSeq, prompts[0].seq)
 
   const assistant = items.find((item) => item.kind === 'assistant')
   assert.equal(assistant.reasoning, 'think about it')
@@ -151,6 +152,87 @@ test('轨迹：压缩摘要作为一个边界记录，检查点消息不重复�
   assert.equal(compaction.summary, 'summary text')
   assert.equal(compaction.shadowed, 2)
   assert.equal(view.items.some((item) => item.kind === 'context'), false)
+})
+
+test('轨迹：分页窗口按 seq 切片，hasMore/nextBefore 指向更早历史并与全量投影一致', () => {
+  const session = SessionLog.create('s-trajectory-pages')
+  session.append('turn/start', { turn: 1 })
+  const sys1 = session.append('system/message', { text: 'SYS 1' })
+  session.append('request/header', {
+    header: { provider: 'test', model: 'model', tools: [toolA] },
+    reason: 'initial',
+  })
+  for (let turn = 1; turn <= 30; turn += 1) {
+    if (turn > 1) session.append('turn/start', { turn })
+    if (turn === 15) {
+      session.append(
+        'system/message',
+        { text: 'SYS 2' },
+        { surfaceOp: { op: 'replace', startSeq: sys1.seq, endSeq: sys1.seq }, sourceEventSeqs: [sys1.seq] },
+      )
+    }
+    session.append('user/message', { text: `question ${turn}`, source: 'user' })
+    session.append('step/start', { turn, step: 1 })
+    session.append('assistant/message', {
+      text: `answer ${turn}`,
+      toolCalls: [{ id: `c${turn}`, name: 'tool_a', args: {} }],
+    })
+    session.append('tool/call', {
+      turn,
+      step: 1,
+      callId: `c${turn}`,
+      name: 'tool_a',
+      args: '{}',
+    })
+    session.append('tool/result', {
+      turn,
+      step: 1,
+      callId: `c${turn}`,
+      name: 'tool_a',
+      content: `result ${turn}`,
+      isError: false,
+    })
+    session.append('step/end', { turn, step: 1 })
+    session.append('turn/end', { turn, reason: { kind: 'completed' } })
+  }
+
+  const full = projectTrajectory(session)
+  assert.equal(full.hasMore, false)
+  assert.equal(full.nextBefore, undefined)
+  assert.ok(full.items.length > 40)
+
+  // 从尾部分页向前加载，每一页都必须与全量投影的同一段完全一致。
+  const pages = []
+  let cursor
+  for (let guard = 0; guard < 20; guard += 1) {
+    const page = projectTrajectory(session, {
+      limit: 20,
+      ...(cursor === undefined ? {} : { before: cursor.nextBefore }),
+    })
+    pages.unshift(page.items)
+    if (!page.hasMore) break
+    assert.equal(page.nextBefore, page.items[0].seq)
+    cursor = page
+  }
+  assert.deepEqual(pages.flat(), full.items)
+
+  const latest = projectTrajectory(session, { limit: 20 })
+  assert.deepEqual(latest.items, full.items.slice(-20))
+  assert.equal(latest.hasMore, true)
+  const older = pages[0]
+  assert.equal(older.some((item) => item.kind === 'prompt'), true)
+  const update = full.items.find((item) => item.kind === 'prompt' && item.change === 'system')
+  assert.ok(update !== undefined)
+  assert.equal(update.previousSeq, full.items.find((item) => item.kind === 'prompt').seq)
+
+  // from 用于刷新已加载区间：只返回该 seq 之后的条目，并仍能判断更早历史是否存在。
+  const oldestLoaded = latest.items[0].seq
+  const refreshed = projectTrajectory(session, { from: oldestLoaded })
+  assert.deepEqual(refreshed.items, full.items.filter((item) => item.seq >= oldestLoaded))
+  assert.equal(refreshed.hasMore, full.items.some((item) => item.seq < oldestLoaded))
+  const fromStart = projectTrajectory(session, { from: full.items[0].seq })
+  assert.deepEqual(fromStart.items, full.items)
+  assert.equal(fromStart.hasMore, false)
 })
 
 test('循环：系统提示词更新使用 replace，请求头只在工具变化时记录', async () => {

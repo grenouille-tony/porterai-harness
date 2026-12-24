@@ -32,7 +32,8 @@ porterai serve --host 0.0.0.0 --token "long-random-token"
 - 深色 / 浅色主题（右上角切换；选择保存在 localStorage）
 - 模型思考过程（`reasoning_content`，模型支持时；流式显示并保留在会话事件里）
 - 「对话 / 轨迹」页签：只读轨迹展示系统提示词快照、工具定义、上下文注入/替换、思考、工具调用和压缩；
-  默认不重复完整提示词，系统/工具变化时显示更新记录与差异
+  默认不重复完整提示词，系统/工具变化时显示更新记录与差异；轨迹默认只加载最新一页（50 条），
+  顶部「加载更早的历史」或滚动到顶部时按需向前加载（历史提示词差异会自动补载）
 - 每一步「查看本次完整输入」：按 request 边界重放当时的 system/messages，并可查看由同一序列化函数
   生成的 OpenAI HTTP 请求体（不含 API key）
 - 运行设置面板（编辑 API key、工作区、provider/模型/端点、沙箱、审批；保存后重建并刷新）
@@ -68,7 +69,7 @@ Authorization: Bearer <token>
 | GET | `/api/sessions?all=1` | 会话列表（`all=1` 含子代理） |
 | POST | `/api/sessions` | 新建会话 |
 | GET | `/api/sessions/:id` | 投影视图（渲染唯一数据源） |
-| GET | `/api/sessions/:id/trajectory` | 只读轨迹（system prompt 版本、上下文、工具调用与思考） |
+| GET | `/api/sessions/:id/trajectory` | 只读轨迹（默认最新 50 条；`limit`/`before`/`from` 分页，见下） |
 | GET | `/api/sessions/:id/requests/:requestId` | 单次模型请求的完整输入、工具/配置与 wire body 预览 |
 | GET | `/api/sessions/:id/changes/:turn/:index` | 本轮某个文件的 turn 开始/结束 diff（Host 内存中保留；重启后不可用） |
 | GET | `/api/sessions/:id/events?limit=500` | 最近事件（脱敏） |
@@ -80,6 +81,14 @@ Authorization: Bearer <token>
 | POST | `/api/approvals/:id` | `{ "approved": true }` |
 | GET | `/api/questions` | 待回答的提问列表（`ask_user_question`） |
 | POST | `/api/questions/:id` | `{ "answers": [{ "id", "selected": [], "custom"? }] }` |
+
+轨迹分页（`GET /api/sessions/:id/trajectory`）：
+
+- 无参数：返回最新 50 条，响应 `{ items, hasMore, nextBefore? }`；
+- `?limit=N`：返回窗口中最新的 N 条（最多 500）；
+- `?before=<seq>&limit=N`：返回 `seq` 之前的更早历史（Web UI 向前加载）；
+- `?from=<seq>`：返回 `seq` 及之后的已加载区间（Web UI 刷新，默认不截断）；
+- `hasMore` 表示返回条目之前还有更早的轨迹记录，`nextBefore` 是下一页的 `before` 游标。
 
 ## 示例
 

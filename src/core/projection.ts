@@ -10,7 +10,7 @@
 
 import type { TodoItem } from './events.js'
 import type { SessionLog } from './session.js'
-import type { TokenUsage } from './types.js'
+import type { TokenUsage, WorkspaceChangedFile } from './types.js'
 
 export type ViewItem =
   | {
@@ -47,6 +47,15 @@ export type ViewItem =
       seq: number
       shadowed: number
       summary: string
+      at: number
+    }
+  | {
+      kind: 'changes'
+      seq: number
+      turn: number
+      files: WorkspaceChangedFile[]
+      total: number
+      truncated?: boolean
       at: number
     }
 
@@ -174,6 +183,40 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
       default:
         break
     }
+  }
+
+  // workspace/changes 是 log-only 事件，不进入 surface；插到对应 turn 的末尾。
+  const turnBySeq = new Map<number, number>()
+  let turnOfEvent: number | null = null
+  for (const event of session.events) {
+    if (event.type === 'turn/start') turnOfEvent = event.data.turn
+    if (turnOfEvent !== null) turnBySeq.set(event.seq, turnOfEvent)
+    if (event.type === 'turn/end') turnOfEvent = null
+  }
+  for (const event of session.events) {
+    if (event.type !== 'workspace/changes' || event.data.files.length === 0) continue
+    const item: ViewItem = {
+      kind: 'changes',
+      seq: event.seq,
+      turn: event.data.turn,
+      files: event.data.files,
+      total: event.data.total,
+      ...(event.data.truncated === true ? { truncated: true } : {}),
+      at: event.time,
+    }
+    let insertAt = items.length
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const candidate = items[index]
+      if (candidate === undefined) continue
+      if (
+        turnBySeq.get(candidate.seq) === event.data.turn
+        || (candidate.kind === 'changes' && candidate.turn === event.data.turn)
+      ) {
+        insertAt = index + 1
+        break
+      }
+    }
+    items.splice(insertAt, 0, item)
   }
 
   for (const event of session.events) {

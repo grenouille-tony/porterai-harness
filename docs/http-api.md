@@ -24,6 +24,7 @@ porterai serve --host 0.0.0.0 --token "long-random-token"
 - 消息流（安全 Markdown 渲染）
 - 工具卡片：名称/耗时/参数/结果，失败标红，可折叠
 - 计划进度（来自 `todo/updated`）
+- 本轮改动卡片（来自 `workspace/changes`；点击文件查看本轮开始与结束的 diff）
 - 流式 token 输出（瞬态，不落日志）
 - 停止当前轮次
 - 审批弹窗（批准/拒绝，决定写入日志）
@@ -69,6 +70,7 @@ Authorization: Bearer <token>
 | GET | `/api/sessions/:id` | 投影视图（渲染唯一数据源） |
 | GET | `/api/sessions/:id/trajectory` | 只读轨迹（system prompt 版本、上下文、工具调用与思考） |
 | GET | `/api/sessions/:id/requests/:requestId` | 单次模型请求的完整输入、工具/配置与 wire body 预览 |
+| GET | `/api/sessions/:id/changes/:turn/:index` | 本轮某个文件的 turn 开始/结束 diff（Host 内存中保留；重启后不可用） |
 | GET | `/api/sessions/:id/events?limit=500` | 最近事件（脱敏） |
 | GET | `/api/sessions/:id/stream` | SSE |
 | POST | `/api/sessions/:id/messages` | `{ "text": "..." }` → 202 |

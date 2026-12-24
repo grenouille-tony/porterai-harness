@@ -576,6 +576,21 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
         sendJson(res, 200, detail)
         return
       }
+      if (req.method === 'GET' && suffix.startsWith('/changes/')) {
+        const runtime = await getRuntime(id)
+        const [rawTurn, rawIndex] = suffix.slice('/changes/'.length).split('/')
+        const turn = Number(rawTurn)
+        const index = Number(rawIndex)
+        if (!Number.isSafeInteger(turn) || turn < 1 || !Number.isSafeInteger(index) || index < 0) {
+          throw new HttpError(400, '改动对比参数不合法')
+        }
+        const detail = await app.workspaceChanges.diff(runtime.id, turn, index)
+        if (detail === undefined) {
+          throw new HttpError(404, '该轮文件对比已不可用（Host 重启或会话已释放）')
+        }
+        sendJson(res, 200, detail)
+        return
+      }
       if (req.method === 'GET' && suffix === '/events') {
         const runtime = await getRuntime(id)
         const limit = Math.min(5_000, Math.max(1, Number(url.searchParams.get('limit') ?? '500')))

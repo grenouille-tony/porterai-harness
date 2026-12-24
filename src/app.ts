@@ -10,7 +10,7 @@
  */
 
 import { mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { resolveWebSearchApiKey, type HarnessConfig } from './core/config.js'
 import { HarnessError } from './core/errors.js'
 import { Logger } from './core/logger.js'
@@ -25,6 +25,7 @@ import type { PostHook, PreHook } from './core/pipeline.js'
 import { approvalPolicy, commandPolicy, sandboxPolicy, secretPolicy, spillPolicy } from './security/policies.js'
 import { ApprovalBroker } from './security/approval.js'
 import { QuestionBroker } from './interaction/questions.js'
+import { WorkspaceChangeRecorder } from './core/workspace-changes.js'
 import { describeSandbox } from './security/sandbox.js'
 import { ToolRegistry, type PluginHost } from './ext/registry.js'
 import { loadPlugins } from './ext/plugins.js'
@@ -97,6 +98,7 @@ export class PorterAI {
   readonly promptSections: PromptSection[]
   readonly approvalBroker: ApprovalBroker
   readonly questionBroker: QuestionBroker
+  readonly workspaceChanges: WorkspaceChangeRecorder
   readonly spillDir: string
   readonly adapterInfo: ResolvedAdapterInfo
   readonly webSearch?: WebSearchProvider
@@ -118,10 +120,26 @@ export class PorterAI {
       version: VERSION,
     })
     this.baseRegistry = new ToolRegistry()
+    this.workspaceChanges = new WorkspaceChangeRecorder({
+      workspace: config.workspace,
+      stateDir: config.stateDir,
+      logger,
+    })
     this.preHooks = [
       sandboxPolicy(config.sandbox, config.workspace),
       commandPolicy(),
       secretPolicy(),
+      async (exec, next) => {
+        // 非 git 工作区靠文件工具修改前后的内容捕获本轮改动；必须在审批前执行，
+        // 这样批准后真正落盘时已经有基线。
+        if (exec.tool.name === 'write_file' || exec.tool.name === 'edit_file') {
+          const target = exec.args.path
+          if (typeof target === 'string' && target !== '') {
+            this.workspaceChanges.captureBefore(exec.sessionId, exec.turn, resolve(exec.cwd, target))
+          }
+        }
+        return await next()
+      },
       approvalPolicy(config.approval),
     ]
     this.spillDir = spillDirFor(config.stateDir)
@@ -376,6 +394,7 @@ export class PorterAI {
     this.closed = true
     this.approvalBroker.close()
     this.questionBroker.close()
+    this.workspaceChanges.close()
     for (const connection of this.mcp) connection.client.close()
     this.logger.info('shutdown')
   }

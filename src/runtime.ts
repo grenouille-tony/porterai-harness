@@ -28,6 +28,7 @@ import { compactIfNeeded, templateSummarizer, type CompactionOptions, type Compa
 import { runTurn, type LoopHooks, type TurnResult } from './core/loop.js'
 import { Logger } from './core/logger.js'
 import type { Message, QuestionItem } from './core/types.js'
+import type { WorkspaceTurnStart } from './core/workspace-changes.js'
 import type { QuestionOutcome } from './interaction/questions.js'
 import type { GoalHandle, ToolDefinition } from './tools/types.js'
 import type { ToolRegistry } from './ext/registry.js'
@@ -163,7 +164,12 @@ export class SessionRuntime {
     this.running = true
     const controller = new AbortController()
     this.controller = controller
+    const turn = this.session.nextTurn()
+    let changeStart: WorkspaceTurnStart | undefined
     try {
+      if (this.depth === 0) {
+        changeStart = await this.app.workspaceChanges.beginTurn(this.id, turn)
+      }
       const result = await runTurn({
         adapter: this.app.createAdapter(),
         tools: this.registry.tools(),
@@ -205,6 +211,19 @@ export class SessionRuntime {
       }
       return result
     } finally {
+      if (changeStart !== undefined) {
+        try {
+          const summary = await this.app.workspaceChanges.finishTurn(changeStart)
+          const started = this.session.events.some(
+            (event) => event.type === 'turn/start' && event.data.turn === turn,
+          )
+          if (summary !== undefined && summary.files.length > 0 && started) {
+            this.session.append('workspace/changes', summary)
+          }
+        } catch (error) {
+          this.logger.warn('workspace changes record failed', { turn, error: String(error) })
+        }
+      }
       this.running = false
       this.controller = undefined
     }

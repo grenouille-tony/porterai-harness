@@ -216,6 +216,7 @@ function bindEvents() {
   el('request-close').addEventListener('click', () => el('request-dialog').close())
   el('request-copy').addEventListener('click', () => void copyRequestDialog())
   el('file-dialog-close').addEventListener('click', () => el('file-dialog').close())
+  el('changes-close').addEventListener('click', () => el('changes-dialog').close())
   for (const dialog of document.querySelectorAll('dialog:not(#approval-dialog):not(#question-dialog)')) {
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) dialog.close()
@@ -1301,6 +1302,7 @@ function renderItem(item) {
     return node
   }
   if (item.kind === 'tool') return renderTool(item)
+  if (item.kind === 'changes') return renderChanges(item)
   if (item.kind === 'notice') {
     const node = document.createElement('div')
     node.className = 'notice'
@@ -1493,6 +1495,116 @@ function renderPlan(todos) {
   }
   plan.append(header, list)
 }
+
+function renderChanges(item) {
+  const card = document.createElement('section')
+  card.className = 'changes-card'
+  card.dataset.seq = String(item.seq)
+  const header = document.createElement('div')
+  header.className = 'changes-head'
+  const icon = document.createElement('span')
+  icon.className = 'changes-icon'
+  icon.textContent = '</>'
+  const heading = document.createElement('div')
+  heading.className = 'changes-heading'
+  const title = document.createElement('div')
+  title.className = 'changes-title'
+  const single = item.total === 1 && item.files.length === 1 ? item.files[0] : undefined
+  title.textContent = single === undefined ? `已编辑 ${item.total} 个文件` : `已编辑 ${single.path}`
+  const stats = document.createElement('div')
+  stats.className = 'changes-stats'
+  let additions = 0
+  let deletions = 0
+  let hasCounts = false
+  for (const file of item.files) {
+    if (typeof file.additions === 'number') {
+      additions += file.additions
+      hasCounts = true
+    }
+    if (typeof file.deletions === 'number') deletions += file.deletions
+  }
+  if (hasCounts) stats.textContent = `+${additions} -${deletions}`
+  heading.append(title, stats)
+  header.append(icon, heading)
+  const list = document.createElement('div')
+  list.className = 'changes-list'
+  item.files.forEach((file, index) => {
+    const row = document.createElement('button')
+    row.type = 'button'
+    row.className = 'changes-row'
+    row.title = '查看本轮开始到结束的版本对比'
+    const path = document.createElement('span')
+    path.className = 'changes-path'
+    path.textContent = file.path
+    const stat = document.createElement('span')
+    stat.className = 'changes-stat'
+    if (file.binary === true) {
+      stat.textContent = '二进制'
+    } else if (typeof file.additions === 'number' || typeof file.deletions === 'number') {
+      stat.textContent = `+${file.additions ?? 0} -${file.deletions ?? 0}`
+      const add = document.createElement('span')
+      add.className = 'changes-add'
+      add.textContent = `+${file.additions ?? 0}`
+      const del = document.createElement('span')
+      del.className = 'changes-del'
+      del.textContent = `-${file.deletions ?? 0}`
+      stat.replaceChildren(add, del)
+    }
+    row.append(path, stat)
+    row.addEventListener('click', () => void openChangesDiff(item.turn, index, file))
+    list.appendChild(row)
+  })
+  card.append(header, list)
+  if (item.truncated === true) {
+    const note = document.createElement('div')
+    note.className = 'changes-note'
+    note.textContent = `仅显示前 ${item.files.length}/${item.total} 个文件`
+    card.appendChild(note)
+  }
+  return card
+}
+
+async function openChangesDiff(turn, index, file) {
+  const dialog = el('changes-dialog')
+  el('changes-title').textContent = file.path
+  el('changes-meta').textContent = `turn ${turn} · 本轮开始 → 结束`
+  const box = el('changes-diff')
+  box.replaceChildren()
+  box.textContent = '正在加载对比…'
+  if (!dialog.open) dialog.showModal()
+  try {
+    const detail = await api(`/api/sessions/${encodeURIComponent(state.sessionId)}/changes/${turn}/${index}`)
+    if (detail.path !== undefined) el('changes-title').textContent = detail.path
+    if (detail.binary === true) {
+      box.textContent = '二进制文件，无法显示文本对比'
+      return
+    }
+    if (detail.truncated === true) el('changes-meta').textContent += '（对比已截断）'
+    if (typeof detail.diff !== 'string' || detail.diff === '') {
+      box.textContent = '该文件没有可显示的文本对比'
+      return
+    }
+    renderDiffText(box, detail.diff)
+  } catch (error) {
+    box.textContent = `无法读取对比：${error.message}`
+  }
+}
+
+function renderDiffText(container, diff) {
+  container.replaceChildren()
+  for (const line of diff.split('\n')) {
+    const row = document.createElement('div')
+    row.className = 'diff-line'
+    if (line.startsWith('@@')) row.classList.add('hunk')
+    else if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff --git') || line.startsWith('index ')) {
+      row.classList.add('meta')
+    } else if (line.startsWith('+')) row.classList.add('add')
+    else if (line.startsWith('-')) row.classList.add('del')
+    row.textContent = line === '' ? ' ' : line
+    container.appendChild(row)
+  }
+}
+
 
 function renderSessions() {
   const container = el('sessions')

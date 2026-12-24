@@ -92,3 +92,28 @@ export interface TokenUsage {
   /** 流式响应没有 usage 时由本地估算，UI 会标注 ≈ */
   estimated?: boolean
 }
+
+/** 一轮结束后工作区里发生变化的文件（仅 UI/审计，不进入模型历史）。 */
+export interface WorkspaceChangedFile {
+  /** 展示路径：工作区内为相对路径，工作区外为绝对路径 */
+  path: string
+  additions?: number
+  deletions?: number
+  binary?: boolean
+}
+
+/** 一轮 turn 的工作区改动摘要，写入 `workspace/changes` 事件。 */
+export interface WorkspaceChangesSummary {
+  turn: number
+  files: WorkspaceChangedFile[]
+  total: number
+  truncated?: boolean
+}
+
+/** 单个文件在 turn 开始与结束之间的对比。 */
+export interface WorkspaceFileDiff {
+  path: string
+  diff: string
+  binary?: boolean
+  truncated?: boolean
+}

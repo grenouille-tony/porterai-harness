@@ -113,6 +113,8 @@ export async function commandProject(options: CliOptions, id: string): Promise<n
         console.log(`[tool:${item.name}${item.isError ? '!' : ''}] ${truncate(item.result, 120)}`)
       } else if (item.kind === 'notice') {
         console.log(ui.dim(`[${item.source}] ${truncate(item.text, 120)}`))
+      } else if (item.kind === 'changes') {
+        console.log(ui.dim(`[changes] ${item.files.length}/${item.total} 个文件：${item.files.slice(0, 5).map((file) => file.path).join(', ')}`))
       } else {
         console.log(ui.yellow(`[✂ 压缩] 遮蔽 ${item.shadowed} 个节点 · ${truncate(item.summary, 100)}`))
       }

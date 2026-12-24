@@ -12,7 +12,15 @@
  * 但让 UI 与审计能看到"计划是什么、谁批准了什么、什么时候压过上下文"。
  */
 
-import type { MessageSource, QuestionAnswer, QuestionItem, ToolCall, ToolSpec, TokenUsage } from './types.js'
+import type {
+  MessageSource,
+  QuestionAnswer,
+  QuestionItem,
+  ToolCall,
+  ToolSpec,
+  TokenUsage,
+  WorkspaceChangesSummary,
+} from './types.js'
 
 export type { MessageSource } from './types.js'
 
@@ -129,6 +137,8 @@ export interface SessionEventMap {
     answers?: QuestionAnswer[]
     by?: string
   }
+  /** 一轮结束后自动记录的工作区改动摘要（log-only；不进入模型历史）。 */
+  'workspace/changes': WorkspaceChangesSummary
 
   /* ── 压缩：裁剪/开始/摘要/结束 log-only + 一条替换消息 ───────────────── */
   'compaction/start': { compactionId: string; turn: number | null }
@@ -223,6 +233,8 @@ export function describeEvent(event: SessionEvent): string {
       const how = event.data.outcome === 'answered' ? `已回答${event.data.by === undefined ? '' : `（${event.data.by}）`}` : event.data.outcome
       return `${how} ${event.data.questionId}`
     }
+    case 'workspace/changes':
+      return `workspace changes · ${event.data.files.length}/${event.data.total} 个文件`
     case 'compaction/start':
       return `compaction ${event.data.compactionId} 开始`
     case 'compaction/prune':

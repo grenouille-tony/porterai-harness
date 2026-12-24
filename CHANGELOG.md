@@ -48,6 +48,10 @@
 - 工具顺序：模型可见的 tools schema 默认按名称字典序规范化，并支持配置 `toolOrder`
   （必须包含 `<unlisted-tools>`）显式固定顺序；请求体和 `request/header` 快照使用同一顺序，
   避免插件/MCP 注册顺序漂移破坏前缀缓存。
+- 本轮工作区改动：git 仓库内每轮 turn 开始/结束时用临时 git index/object 目录记录工作区快照；
+  非 git 工作区捕获 `write_file`/`edit_file` 修改前后的内容并用 `git diff --no-index` 比较。
+  生成 `workspace/changes` log-only 事件；Web 对话尾部新增「已编辑 N 个文件」卡片，显示文件与
+  增删行数，点击文件可查看 turn 开始/结束的 diff（diff 保存在 Host 内存，重启后不可用）。
 - Web 搜索：新增 `web_search` 工具与 DeepSeek Search API provider，支持多 query、URL 去重、
   超时/凭据错误、拒绝重定向和外部不可信内容标记；`web_search` 与 `web_fetch` 分别拥有 prompt section，
   可通过 `web.search` 配置开关、端点和数量限制。

@@ -81,6 +81,7 @@ CLI / Web 收到 TurnResult
 | 请求边界 | `request`（requestId、turn/step、headerSeq） | 否（每次模型调用前记录） |
 | 计划 | `todo/updated` | 否 |
 | 审批 | `approval/requested`、`approval/decided` | 否 |
+| 提问 | `question/requested`、`question/answered` | 否 |
 | 压缩 | `compaction/prune`、`compaction/start`、`compaction/summary`、`compaction/end` | 否 |
 | 替换 | 消息事件可带 `surfaceOp: replace` | — |
 

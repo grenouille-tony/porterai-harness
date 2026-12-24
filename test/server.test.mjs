@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PorterAI } from '../dist/app.js'
-import { createMockAdapter } from '../dist/llm/mock.js'
+import { createMockAdapter, createScriptedAdapter } from '../dist/llm/mock.js'
 import { startServer } from '../dist/server/server.js'
 import { makeConfig, sleep } from './helpers.mjs'
 
@@ -227,6 +227,115 @@ test('server：SSE 推送 delta 与状态', async () => {
     })
     assert.equal(await readUntil('event: delta'), true)
     assert.equal(await readUntil('event: status'), true)
+    await reader.cancel().catch(() => {})
+  } finally {
+    controller.abort()
+    await server.close()
+    await app.close()
+    cleanup()
+  }
+})
+
+test('server：提问路由 /api/questions 与 SSE question 事件', async () => {
+  const { config, cleanup } = makeConfig()
+  config.server = { host: '127.0.0.1', port: 0 }
+  config.questionTimeoutMs = 5000
+  const script = [
+    {
+      text: '先问一下。',
+      toolCalls: [
+        {
+          id: 'q1',
+          name: 'ask_user_question',
+          args: {
+            questions: [
+              {
+                id: 'mode',
+                header: '选择方案',
+                question: '要用哪种方式跑？',
+                options: [{ label: '快' }, { label: '稳' }],
+              },
+            ],
+          },
+        },
+      ],
+    },
+    { text: '按你的选择继续。', toolCalls: [] },
+  ]
+  const app = await PorterAI.create(config, {
+    adapterFactory: () => createScriptedAdapter(script),
+    skipMcp: true,
+  })
+  const server = await startServer(app, { port: 0, idleReleaseMs: 0 })
+  const base = `http://127.0.0.1:${server.port}`
+  const controller = new AbortController()
+  try {
+    const created = await (await fetch(`${base}/api/sessions`, { method: 'POST' })).json()
+    const stream = await fetch(`${base}/api/sessions/${created.id}/stream`, { signal: controller.signal })
+    const reader = stream.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    const readUntil = async (needle, timeoutMs = 4000) => {
+      const started = Date.now()
+      while (Date.now() - started < timeoutMs) {
+        if (buffer.includes(needle)) return true
+        const { value, done } = await reader.read()
+        if (done) return false
+        buffer += decoder.decode(value, { stream: true })
+      }
+      return false
+    }
+    assert.equal(await readUntil('event: status'), true)
+
+    const posted = await fetch(`${base}/api/sessions/${created.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: '看看该用哪种方式' }),
+    })
+    assert.equal(posted.status, 202)
+    assert.equal(await readUntil('event: question'), true)
+
+    let pending = []
+    const started = Date.now()
+    while (Date.now() - started < 4000) {
+      pending = (await (await fetch(`${base}/api/questions`)).json()).questions
+      if (pending.length > 0) break
+      await sleep(20)
+    }
+    assert.equal(pending.length, 1)
+    assert.equal(pending[0].questions[0].id, 'mode')
+    assert.equal(pending[0].questions[0].options.length, 2)
+
+    const bad = await fetch(`${base}/api/questions/${pending[0].id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ answers: 'nope' }),
+    })
+    assert.equal(bad.status, 400)
+
+    const answered = await fetch(`${base}/api/questions/${pending[0].id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ answers: [{ id: 'mode', selected: ['快'] }] }),
+    })
+    assert.equal(answered.status, 200)
+    assert.equal((await answered.json()).ok, true)
+    assert.equal(await readUntil('event: question-settled'), true)
+
+    const again = await fetch(`${base}/api/questions/${pending[0].id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ answers: [{ id: 'mode', selected: ['快'] }] }),
+    })
+    assert.equal(again.status, 404)
+
+    const view = await waitEnded(base, created.id)
+    assert.equal(view.status.endedWith, 'completed')
+    const events = (await (await fetch(`${base}/api/sessions/${created.id}/events`)).json()).events
+    const answeredEvent = events.find((event) => event.type === 'question/answered')
+    assert.equal(answeredEvent.data.outcome, 'answered')
+    assert.equal(answeredEvent.data.by, 'web')
+    assert.equal((await (await fetch(`${base}/api/health`)).json()).pendingQuestions, 0)
     await reader.cancel().catch(() => {})
   } finally {
     controller.abort()

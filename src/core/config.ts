@@ -77,6 +77,8 @@ export interface ConfigFile {
   sandbox?: string
   approval?: string
   approvalTimeoutMs?: number
+  /** ask_user_question 等人回答的超时（毫秒） */
+  questionTimeoutMs?: number
   maxSteps?: number
   /** 模型可见工具顺序；必须包含 <unlisted-tools>，缺省按名称字典序 */
   toolOrder?: string[]
@@ -135,6 +137,7 @@ export interface HarnessConfig {
   sandbox: SandboxMode
   approval: ApprovalMode
   approvalTimeoutMs: number
+  questionTimeoutMs: number
   maxSteps: number
   /** 模型可见工具顺序；缺省按名称字典序排序 */
   toolOrder?: string[]
@@ -215,6 +218,7 @@ const DEFAULTS = {
   sandbox: 'workspace-write' as SandboxMode,
   approval: 'auto' as ApprovalMode,
   approvalTimeoutMs: 300_000,
+  questionTimeoutMs: 600_000,
   maxSteps: 80,
   maxParallelToolCalls: 4,
   toolTimeoutMs: 120_000,
@@ -613,6 +617,7 @@ export function loadConfig(options: LoadConfigOptions = {}): LoadedConfig {
     sandbox,
     approval,
     approvalTimeoutMs: positiveInt(file.approvalTimeoutMs, DEFAULTS.approvalTimeoutMs, 'approvalTimeoutMs', warnings),
+    questionTimeoutMs: positiveInt(file.questionTimeoutMs, DEFAULTS.questionTimeoutMs, 'questionTimeoutMs', warnings),
     maxSteps: positiveInt(file.maxSteps, DEFAULTS.maxSteps, 'maxSteps', warnings),
     ...(toolOrder === undefined ? {} : { toolOrder }),
     maxParallelToolCalls: positiveInt(

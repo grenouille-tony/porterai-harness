@@ -46,6 +46,33 @@ export interface Message {
   isError?: boolean
 }
 
+/** 向用户提问时的选项。 */
+export interface QuestionOption {
+  label: string
+  description?: string
+}
+
+/** ask_user_question 的一个问题；回答按 id 回显。 */
+export interface QuestionItem {
+  /** 同一次提问内唯一 */
+  id: string
+  question: string
+  /** 可选短标题，例如 "确认" / "选择方案" */
+  header?: string
+  options?: QuestionOption[]
+  /** 是否允许选多个选项；默认 false */
+  multiSelect?: boolean
+}
+
+/** 用户对单个问题的回答。 */
+export interface QuestionAnswer {
+  id: string
+  /** 选中的选项 label；跳过或纯自定义回答时为空数组 */
+  selected: string[]
+  /** 用户自填内容（跳过时没有） */
+  custom?: string
+}
+
 /** 工具的对外声明，会被翻译成 JSON Schema 放进请求。 */
 export interface ToolSpec {
   name: string

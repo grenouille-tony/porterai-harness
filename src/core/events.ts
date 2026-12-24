@@ -12,7 +12,7 @@
  * 但让 UI 与审计能看到"计划是什么、谁批准了什么、什么时候压过上下文"。
  */
 
-import type { MessageSource, ToolCall, ToolSpec, TokenUsage } from './types.js'
+import type { MessageSource, QuestionAnswer, QuestionItem, ToolCall, ToolSpec, TokenUsage } from './types.js'
 
 export type { MessageSource } from './types.js'
 
@@ -120,6 +120,15 @@ export interface SessionEventMap {
   'todo/updated': { todos: TodoItem[] }
   'approval/requested': ApprovalSummary
   'approval/decided': { approvalId: string; approved: boolean; by: string }
+  /** ask_user_question 向用户发问（log-only；回答通过工具结果回到模型）。 */
+  'question/requested': { questionId: string; sessionId: string; questions: QuestionItem[] }
+  'question/answered': {
+    questionId: string
+    /** answered：用户提交了回答；其余为未拿到回答的原因 */
+    outcome: 'answered' | 'cancelled' | 'timeout' | 'unavailable' | 'channel-error' | 'shutdown'
+    answers?: QuestionAnswer[]
+    by?: string
+  }
 
   /* ── 压缩：裁剪/开始/摘要/结束 log-only + 一条替换消息 ───────────────── */
   'compaction/start': { compactionId: string; turn: number | null }
@@ -206,6 +215,14 @@ export function describeEvent(event: SessionEvent): string {
       return `需要批准：${event.data.tool} · ${preview(event.data.reason, 60)}`
     case 'approval/decided':
       return `${event.data.approved ? '批准' : '拒绝'} ${event.data.approvalId}（${event.data.by}）`
+    case 'question/requested': {
+      const first = event.data.questions[0]
+      return `向用户提问 ${event.data.questions.length} 项${first === undefined ? '' : `：${preview(first.question, 60)}`}`
+    }
+    case 'question/answered': {
+      const how = event.data.outcome === 'answered' ? `已回答${event.data.by === undefined ? '' : `（${event.data.by}）`}` : event.data.outcome
+      return `${how} ${event.data.questionId}`
+    }
     case 'compaction/start':
       return `compaction ${event.data.compactionId} 开始`
     case 'compaction/prune':

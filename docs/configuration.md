@@ -83,6 +83,7 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
 | `sandbox` | `workspace-write` | `read-only` / `workspace-write` / `danger-full-access` |
 | `approval` | `auto` | `auto`：按策略问；`strict`：所有变更类调用都问；`off`：所有 ask 直接拒绝 |
 | `approvalTimeoutMs` | `300000` | 审批超时（超时视为拒绝） |
+| `questionTimeoutMs` | `600000` | `ask_user_question` 等用户回答的超时（工具预算 = 此值 + 5s；超时返回 `QUESTION_TIMEOUT`） |
 | `maxSteps` | `80` | 单轮最大步数；最后一步是只收尾、不调用工具的 finalization 步骤；可在 Web「运行设置」或配置中修改 |
 | `maxParallelToolCalls` | `4` | 单个并行组上限 |
 | `toolTimeoutMs` | `120000` | 单次工具执行超时 |

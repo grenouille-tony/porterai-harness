@@ -27,7 +27,8 @@ import { ToolPipeline, type Phase, type ToolExecution } from './core/pipeline.js
 import { compactIfNeeded, templateSummarizer, type CompactionOptions, type CompactionRecord } from './core/compaction.js'
 import { runTurn, type LoopHooks, type TurnResult } from './core/loop.js'
 import { Logger } from './core/logger.js'
-import type { Message } from './core/types.js'
+import type { Message, QuestionItem } from './core/types.js'
+import type { QuestionOutcome } from './interaction/questions.js'
 import type { GoalHandle, ToolDefinition } from './tools/types.js'
 import type { ToolRegistry } from './ext/registry.js'
 import { JobRegistry } from './multi/jobs.js'
@@ -299,6 +300,38 @@ export class SessionRuntime {
       ...(this.app.webSearch === undefined ? {} : { webSearch: this.app.webSearch }),
       web: this.app.web,
       ...(latestUserQuestion === undefined ? {} : { latestUserQuestion }),
+      // 子代理不能直接问用户：不给 askUser，工具会返回 DELEGATED_CALLER。
+      ...(this.depth === 0
+        ? { askUser: (questions: readonly QuestionItem[], signal: AbortSignal) => this.askUser(questions, signal) }
+        : {}),
+    }
+  }
+
+  /** 向用户提问并等待回答：日志（question/requested、question/answered）由运行时落账。 */
+  private async askUser(questions: readonly QuestionItem[], signal: AbortSignal): Promise<QuestionOutcome> {
+    const broker = this.app.questionBroker
+    const handle = broker.request({ sessionId: this.id, questions: [...questions] })
+    this.session.append('question/requested', {
+      questionId: handle.request.id,
+      sessionId: this.id,
+      questions: [...questions],
+    })
+    const onAbort = (): void => {
+      broker.cancel(handle.request.id, 'aborted')
+    }
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+    try {
+      const outcome = await handle.wait
+      this.session.append('question/answered', {
+        questionId: handle.request.id,
+        outcome: outcome.kind,
+        ...(outcome.answers === undefined ? {} : { answers: outcome.answers }),
+        ...(outcome.by === undefined ? {} : { by: outcome.by }),
+      })
+      return outcome
+    } finally {
+      signal.removeEventListener('abort', onAbort)
     }
   }
 

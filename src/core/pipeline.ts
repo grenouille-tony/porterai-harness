@@ -179,9 +179,10 @@ export class ToolPipeline {
       }
     }
 
-    // ④ 执行（外面包一层超时/取消）。
+    // ④ 执行（外面包一层超时/取消）。工具可声明自己的预算（例如等人回答的交互工具）。
     const startedAt = Date.now()
-    const executed = await this.runWithBudget(exec, input)
+    const budgetMs = tool.timeoutMs ?? this.options.timeoutMs
+    const executed = await this.runWithBudget(exec, input, budgetMs)
     executed.durationMs = Date.now() - startedAt
 
     // ⑤ post-execute waterfall：accept 可替换内容，block 会把结果变成错误。
@@ -237,7 +238,7 @@ export class ToolPipeline {
    * 超时**不能**依赖工具体自己检查信号：卡死的调用必须由外面放弃等待，
    * 否则整轮就卡住了。到点返回 TOOL_TIMEOUT，同时 abort 让实现清理（例如 kill 子进程）。
    */
-  private async runWithBudget(exec: ToolExecution, input: ExecuteInput): Promise<ToolOutcome> {
+  private async runWithBudget(exec: ToolExecution, input: ExecuteInput, budgetMs: number): Promise<ToolOutcome> {
     const controller = new AbortController()
     let timedOut = false
     let timer: NodeJS.Timeout | undefined
@@ -252,11 +253,11 @@ export class ToolPipeline {
         resolve(
           failure(
             TOOL_ERRORS.TOOL_TIMEOUT,
-            `工具执行超过 ${this.options.timeoutMs}ms，已中止`,
+            `工具执行超过 ${budgetMs}ms，已中止`,
             'ToolTimeoutError',
           ),
         )
-      }, this.options.timeoutMs)
+      }, budgetMs)
     })
 
     const running = (async (): Promise<ToolOutcome> => {
@@ -272,7 +273,7 @@ export class ToolPipeline {
         if (timedOut) {
           return failure(
             TOOL_ERRORS.TOOL_TIMEOUT,
-            `工具执行超过 ${this.options.timeoutMs}ms，已中止`,
+            `工具执行超过 ${budgetMs}ms，已中止`,
             'ToolTimeoutError',
           )
         }

@@ -98,6 +98,25 @@ pre 策略 ask
 - `--approve` 是显式的自动化逃生门，审计里会记录 `by: cli-auto`；
 - `approval=off` 会让所有 ask 直接失败（适合"只允许安全操作"的无人值守）。
 
+## 向用户提问
+
+`ask_user_question` 是**澄清**通道，不是授权通道：它不改变任何策略决定。
+
+```text
+模型调用 ask_user_question
+  → 没有提问通道（非 TTY / --json / daemon）→ QUESTION_UNAVAILABLE
+  → 有通道（CLI TTY / Web）
+      → 写 question/requested
+      → 等待回答（默认 10 分钟）
+      → 超时 → QUESTION_TIMEOUT；取消/关闭 → QUESTION_CANCELLED
+      → 写 question/answered（outcome / answers / by）
+  → 子代理调用 → DELEGATED_CALLER（不能直接问用户）
+```
+
+- **跳过的回答不是批准**：`selected` 为空且无 `custom` 时，模型必须按安全默认继续，不能把跳过当成同意；
+- `--approve` 不替用户回答问题；没有通道时模型会被明确告知，不假装问过；
+- 问题与回答都写入会话日志，可审计。
+
 ## 凭据与脱敏
 
 优先级：

@@ -93,7 +93,7 @@ longrun   目标状态机 / 定时补发 / 跨会话检索
 
 ### 1. Agent 循环与上下文
 
-- **事件日志驱动**：`turn/*`、`step/*`、`message`、`tool/*`、`compaction/*`、`approval/*` 全部追加写入 `session.v1.jsonl`。
+- **事件日志驱动**：`turn/*`、`step/*`、`message`、`tool/*`、`compaction/*`、`approval/*`、`question/*` 全部追加写入 `session.v1.jsonl`。
 - **surface 投影**：压缩用 `replace` 遮蔽旧节点，运行时/时间上下文只追加新快照；旧事件仍可审计。
 - **上下文压缩**：接近 token 预算时真的再调一次模型写摘要；失败自动降级模板，不拖垮整轮。
 - **运行时上下文**：工作目录、沙箱/审批模式、模型、平台只在变化时追加新快照；时间采样独立按 10 分钟间隔注入，不每步写历史。两者都只追加、不改写早期消息，避免破坏模型前缀缓存；旧快照由压缩裁剪。
@@ -115,6 +115,7 @@ longrun   目标状态机 / 定时补发 / 跨会话检索
 | `web_search` | 真实互联网搜索 | DeepSeek Search API / Tavily；重试、缓存、数量上限、来源卡片 |
 | `web_fetch` | 网页转文本 | SSRF 防护（拒绝私网/回环），大小与超时限制 |
 | `todo_write` | 计划板 | 变化写入 `todo/updated` 事件 |
+| `ask_user_question` | 向用户提问/确认/选择 | 等待回答（CLI TTY / Web）；无通道 `QUESTION_UNAVAILABLE`；子代理 `DELEGATED_CALLER`；写入 `question/*` |
 | `memory_search` | 跨会话检索证据 | 返回 `sessionId` + 原文片段 |
 | `skill` | 按需加载技能正文 | 渐进披露，提示词只放摘要 |
 

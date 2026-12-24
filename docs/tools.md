@@ -21,6 +21,7 @@
 | `EDIT_NOT_FOUND` / `EDIT_NOT_UNIQUE` / `EDIT_OVERLAP` | 精确替换找不到/不唯一/多个修改重叠 |
 | `DENIED_BY_POLICY` / `PROTECTED_PATH` | 策略或受保护目录拒绝 |
 | `APPROVAL_REQUIRED` / `APPROVAL_UNAVAILABLE` / `APPROVAL_REJECTED` | 审批相关 |
+| `QUESTION_UNAVAILABLE` / `QUESTION_TIMEOUT` / `QUESTION_CANCELLED` / `DELEGATED_CALLER` | 向用户提问相关 |
 | `TOOL_TIMEOUT` / `TOOL_ABORTED` / `TOOL_FAILED` | 执行阶段 |
 | `MCP_ERROR` / `MCP_TIMEOUT` / `MCP_TOOL_ERROR` | MCP |
 
@@ -171,6 +172,39 @@
 
 整块替换；状态 `pending` / `in_progress` / `completed`；最多 50 项。
 变化写入 `todo/updated`，Web 顶部显示计划进度。
+
+## 提问
+
+### `ask_user_question`
+
+```json
+{
+  "questions": [
+    {
+      "id": "cleanup",
+      "header": "确认",
+      "question": "要删除这三个过期文件吗？",
+      "options": [
+        { "label": "删除 (Recommended)", "description": "移除三个过期文件。" },
+        { "label": "保留", "description": "跳过清理。" }
+      ]
+    }
+  ]
+}
+```
+
+- 一次最多 5 个问题，每个最多 6 个选项；`id` 在同一次调用内唯一；`multi_select=true` 必须同时提供 `options`；
+- 有推荐选项时放第一个，并在 label 后加 `(Recommended)`；
+- 答案以 JSON 返回：`{"answers":[{"id","selected","custom?"}]}`；`selected` 为空且没有 `custom` 表示用户跳过（**跳过不是批准**）；
+- 需要用户确认、在方案间选择、或缺少只有用户知道的信息时使用；能自己查证的事实不要问；
+- 等人回答的超时由 `questionTimeoutMs` 控制（默认 10 分钟），不受 `toolTimeoutMs` 截断；工具预算 = `questionTimeoutMs + 5s`；
+- **没有提问通道**（非交互终端、`--json`、daemon）：返回 `QUESTION_UNAVAILABLE`，模型基于合理假设继续并在最终回答中列出未决问题；
+- **子代理不能直接问用户**：返回 `DELEGATED_CALLER`，应把未决问题写进最终结果；
+- 用户超时未答：`QUESTION_TIMEOUT`；运行被取消/服务关闭：`QUESTION_CANCELLED`；
+- 请求与结果写入会话日志：`question/requested`、`question/answered`；
+- CLI（TTY）逐题提示：有选项时输入编号（多选用逗号分隔），也可直接输入自定义回答，回车跳过；
+- Web 弹出提问对话框（单选/多选/自定义输入/跳过），`POST /api/questions/:id` 提交；
+- 提问不是审批：它不授权任何工具调用，只把用户的选择交回模型。
 
 ## 记忆
 

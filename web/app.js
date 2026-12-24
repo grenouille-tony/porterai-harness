@@ -79,6 +79,9 @@ const state = {
   approvals: [],
   currentApproval: null,
   knownApprovals: new Set(),
+  questions: [],
+  currentQuestion: null,
+  knownQuestions: new Set(),
   refreshTimer: null,
   pinned: true,
   config: null,
@@ -194,6 +197,12 @@ function bindEvents() {
     // Esc 不允许静默关闭：要么批准、要么拒绝，决定必须写进日志。
     event.preventDefault()
   })
+  el('question-submit').addEventListener('click', () => void submitQuestion(false))
+  el('question-skip').addEventListener('click', () => void submitQuestion(true))
+  el('question-dialog').addEventListener('cancel', (event) => {
+    // Esc 不静默关掉：要么提交回答、要么显式跳过；决定必须写进日志。
+    event.preventDefault()
+  })
   el('toggle-sidebar').addEventListener('click', () => el('sidebar').classList.toggle('open'))
   el('tab-chat').addEventListener('click', () => void setTab('chat'))
   el('tab-trajectory').addEventListener('click', () => void setTab('trajectory'))
@@ -202,7 +211,7 @@ function bindEvents() {
   el('request-close').addEventListener('click', () => el('request-dialog').close())
   el('request-copy').addEventListener('click', () => void copyRequestDialog())
   el('file-dialog-close').addEventListener('click', () => el('file-dialog').close())
-  for (const dialog of document.querySelectorAll('dialog:not(#approval-dialog)')) {
+  for (const dialog of document.querySelectorAll('dialog:not(#approval-dialog):not(#question-dialog)')) {
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) dialog.close()
     })
@@ -298,6 +307,7 @@ async function openSession(id) {
   connectStream(id)
   renderSessions()
   void loadPendingApprovals()
+  void loadPendingQuestions()
   input.focus()
 }
 
@@ -310,6 +320,18 @@ async function loadPendingApprovals() {
     }
   } catch {
     // 审批列表不是关键路径，失败时静默（SSE 仍会推送新请求）。
+  }
+}
+
+/** 页面晚打开/刷新后，仍能看到等待回答的问题（服务端保留 pending 列表）。 */
+async function loadPendingQuestions() {
+  try {
+    const data = await api('/api/questions')
+    for (const request of data.questions ?? []) {
+      enqueueQuestion(request)
+    }
+  } catch {
+    // 问题列表不是关键路径，失败时静默（SSE 仍会推送新请求）。
   }
 }
 
@@ -1126,6 +1148,14 @@ function connectStream(id) {
     const data = JSON.parse(event.data)
     if (state.currentApproval?.id === data.approvalId) closeApproval()
   })
+  stream.addEventListener('question', (event) => {
+    enqueueQuestion(JSON.parse(event.data))
+  })
+  stream.addEventListener('question-settled', (event) => {
+    const data = JSON.parse(event.data)
+    state.questions = state.questions.filter((entry) => entry.id !== data.questionId)
+    if (state.currentQuestion?.id === data.questionId) closeQuestion()
+  })
   stream.addEventListener('error', (event) => {
     try {
       const data = JSON.parse(event.data)
@@ -1689,6 +1719,103 @@ function closeApproval() {
   el('approval-dialog').close()
   state.currentApproval = null
   showNextApproval()
+}
+
+/* ───────────────────────────── 提问 ───────────────────────────── */
+
+function enqueueQuestion(request) {
+  if (state.knownQuestions.has(request.id)) return
+  state.knownQuestions.add(request.id)
+  state.questions.push(request)
+  if (state.currentQuestion === null) showNextQuestion()
+  toast('模型有一个问题等你回答', 'info')
+}
+
+function showNextQuestion() {
+  const next = state.questions.shift()
+  if (next === undefined) {
+    state.currentQuestion = null
+    return
+  }
+  state.currentQuestion = next
+  const list = el('question-list')
+  list.replaceChildren()
+  for (const question of next.questions) {
+    const block = document.createElement('div')
+    block.className = 'question-item'
+    block.dataset.questionId = question.id
+    if (question.header !== undefined) {
+      const kicker = document.createElement('div')
+      kicker.className = 'dialog-label'
+      kicker.textContent = question.header
+      block.appendChild(kicker)
+    }
+    const title = document.createElement('p')
+    title.className = 'question-text'
+    title.textContent = question.question
+    block.appendChild(title)
+    const choices = question.options ?? []
+    for (const option of choices) {
+      const label = document.createElement('label')
+      label.className = 'question-option'
+      const inputEl = document.createElement('input')
+      inputEl.type = question.multiSelect === true ? 'checkbox' : 'radio'
+      inputEl.name = `question-${next.id}-${question.id}`
+      inputEl.value = option.label
+      const text = document.createElement('span')
+      text.textContent = option.description === undefined ? option.label : `${option.label} — ${option.description}`
+      label.append(inputEl, text)
+      block.appendChild(label)
+    }
+    const custom = document.createElement('input')
+    custom.type = 'text'
+    custom.className = 'question-custom'
+    custom.placeholder = choices.length === 0 ? '输入回答（留空跳过）' : '或输入自定义回答'
+    block.appendChild(custom)
+    list.appendChild(block)
+  }
+  const dialog = el('question-dialog')
+  if (!dialog.open) dialog.showModal()
+}
+
+function collectAnswers(skipAll) {
+  const current = state.currentQuestion
+  if (current === null) return []
+  return [...el('question-list').querySelectorAll('.question-item')].map((block) => {
+    const id = block.dataset.questionId ?? ''
+    if (skipAll) return { id, selected: [] }
+    const selected = [...block.querySelectorAll('input[type=radio]:checked, input[type=checkbox]:checked')].map(
+      (inputEl) => inputEl.value,
+    )
+    const customInput = block.querySelector('input.question-custom')
+    const custom = customInput === null ? '' : customInput.value.trim()
+    const isMulti = block.querySelector('input[type=checkbox]') !== null
+    // 单选时自定义回答取代选项；多选时与选项并存。
+    const picked = !isMulti && custom !== '' ? [] : selected
+    return { id, selected: picked, ...(custom === '' ? {} : { custom }) }
+  })
+}
+
+async function submitQuestion(skipAll) {
+  const current = state.currentQuestion
+  if (current === null) return
+  const answers = collectAnswers(skipAll)
+  try {
+    await api(`/api/questions/${encodeURIComponent(current.id)}`, {
+      method: 'POST',
+      body: JSON.stringify({ answers }),
+    })
+  } catch (error) {
+    toast(`提交回答失败：${error.message}`, 'error')
+  } finally {
+    closeQuestion()
+  }
+}
+
+function closeQuestion() {
+  el('question-dialog').close()
+  state.currentQuestion = null
+  showNextQuestion()
 }
 
 /* ───────────────────────────── 主题与运行设置 ───────────────────────────── */

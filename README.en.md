@@ -68,6 +68,9 @@ directory and clean up after themselves.
 ## Features
 
 - **Agent loop** — steps, bounded parallel tool groups, streaming tokens, usage accounting.
+- **Ask the user** — `ask_user_question` pauses for a confirmation, a choice, or missing
+  information (CLI TTY prompt or Web dialog); answers return as a structured tool result; no
+  channel → `QUESTION_UNAVAILABLE`, subagents → `DELEGATED_CALLER`.
 - **Event log** — every turn/step/tool/compaction/approval event is appended to `session.v1.jsonl`;
   messages are projected from a *surface*, so compaction shadows instead of deleting.
 - **Crash recovery** — torn tails are ignored; calls without results are repaired as "outcome unknown".

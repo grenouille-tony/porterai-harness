@@ -75,7 +75,8 @@ interface ToolDefinition {
   mutating?: boolean                    // 是否改外部状态
   paths?: (args) => string[]            // 交给沙箱检查的路径
   isConcurrencySafe?: (args) => boolean // 只有明确 true 才并行
-  category?: 'fs' | 'shell' | 'web' | 'agent' | 'memory' | 'plan' | 'mcp' | 'other'
+  category?: 'fs' | 'shell' | 'web' | 'agent' | 'memory' | 'plan' | 'mcp' | 'interaction' | 'other'
+  timeoutMs?: number                   // 单次执行预算；缺省用 toolTimeoutMs
   promptSections?: PromptSection[]     // 工具可见时注入的系统提示词指导
   execute(args, ctx): Promise<string | { content: string; metadata?: Record<string, unknown> }>
 }
@@ -83,7 +84,7 @@ interface ToolDefinition {
 
 `ctx`（ToolContext）里有：`cwd`、`sessionId`、`mode`、`observations`、`signal`、`stateDir`、
 `spillDir`、`todos`、`logger`、`config`、`memory`、`loadSkill`、`skillNames`、`goal`、`web`、
-`latestUserQuestion`。`web` 是共享的 search/fetch 服务，工具可通过它复用 provider、限速和缓存。
+`latestUserQuestion`、`askUser`（仅根会话：向用户提问并等人回答）。`web` 是共享的 search/fetch 服务，工具可通过它复用 provider、限速和缓存。
 工具可返回字符串，或返回 `{content, metadata}`；metadata 只进入事件/投影供 UI 展示，不进入模型消息。
 
 `promptSections` 与插件段落使用相同的 section 结构；工具 section 只在工具被 registry

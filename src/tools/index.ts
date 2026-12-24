@@ -13,6 +13,7 @@ import { createWebSearchTool, webSearchTool } from './web-search.js'
 import { todoWriteTool } from './plan.js'
 import { memorySearchTool } from './memory.js'
 import { skillTool } from './skill.js'
+import { createAskUserQuestionTool } from './ask-user.js'
 
 export * from './types.js'
 export { fsTools, readFileTool, writeFileTool, editFileTool, listDirTool, globTool, grepTool } from './fs.js'
@@ -22,15 +23,24 @@ export { webSearchTool } from './web-search.js'
 export { todoWriteTool } from './plan.js'
 export { memorySearchTool } from './memory.js'
 export { skillTool } from './skill.js'
+export { createAskUserQuestionTool, MAX_QUESTIONS, MAX_OPTIONS } from './ask-user.js'
 
 export interface BuiltinToolOptions {
   memory: boolean
   skills: boolean
   webSearch?: { maxQueries: number }
+  /** ask_user_question 等用户回答的超时（毫秒） */
+  questionTimeoutMs: number
 }
 
 export function createBuiltinTools(options: BuiltinToolOptions): ToolDefinition[] {
-  const tools: ToolDefinition[] = [...fsTools, runCmdTool, webFetchTool, todoWriteTool]
+  const tools: ToolDefinition[] = [
+    ...fsTools,
+    runCmdTool,
+    webFetchTool,
+    todoWriteTool,
+    createAskUserQuestionTool({ timeoutMs: options.questionTimeoutMs }),
+  ]
   if (options.webSearch !== undefined) tools.push(createWebSearchTool(options.webSearch))
   if (options.memory) tools.push(memorySearchTool)
   if (options.skills) tools.push(skillTool)

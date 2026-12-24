@@ -76,6 +76,8 @@ Authorization: Bearer <token>
 | POST | `/api/sessions/:id/close` | 关闭运行时、释放文件锁 |
 | GET | `/api/approvals` | 待审批列表 |
 | POST | `/api/approvals/:id` | `{ "approved": true }` |
+| GET | `/api/questions` | 待回答的提问列表（`ask_user_question`） |
+| POST | `/api/questions/:id` | `{ "answers": [{ "id", "selected": [], "custom"? }] }` |
 
 ## 示例
 
@@ -168,6 +170,8 @@ Content-Type: text/event-stream
 | `compaction` | `{shadowed, before, after}` | 发生压缩 |
 | `approval` | `{id, sessionId, tool, reason, argsPreview, ...}` | 需要审批 |
 | `approval-settled` | `{approvalId, approved, by}` | 审批已结算 |
+| `question` | `{id, sessionId, questions: [{id, question, header?, options?, multiSelect?}]}` | 模型向用户提问 |
+| `question-settled` | `{questionId, outcome, by}` | 提问已结算（answered/timeout/cancelled/...） |
 | `error` | `{message}` | 运行错误 |
 | `: ping` | — | 20s 保活注释 |
 
@@ -190,6 +194,22 @@ Content-Type: text/event-stream
 - 批准只对这一次调用有效；
 - 每个会话同时只跑一轮（重复提交返回 409）；
 - 全局同时最多 4 个会话轮次（超出返回 429）。
+
+## 提问流程
+
+```text
+模型调用 ask_user_question
+  → 服务端广播 question 事件
+  → 浏览器弹提问框（选项单选/多选 + 自定义输入，可跳过）
+  → POST /api/questions/:id {answers}
+  → 回答作为工具结果返回模型
+  → 写 question/requested 与 question/answered 事件
+  → 广播 question-settled
+```
+
+- 超时由 `questionTimeoutMs`（默认 10 分钟）控制；超时/取消后等待中的提问从列表移除；
+- 页面刷新后可从 `GET /api/questions` 重新获取待回答问题；
+- 跳过（`selected: []` 且无 `custom`）不是批准。
 
 ## 安全头
 

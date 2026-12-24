@@ -142,6 +142,18 @@
       </form>
     </dialog>
 
+    <dialog class="dialog" id="question-dialog">
+      <form method="dialog" class="dialog-body" id="question-form">
+        <div class="dialog-kicker">模型想问你</div>
+        <div class="question-list" id="question-list"></div>
+        <div class="dialog-actions">
+          <button class="ghost" id="question-skip" type="button">跳过</button>
+          <button class="primary" id="question-submit" type="button">提交回答</button>
+        </div>
+        <p class="dialog-foot">回答会作为工具结果返回给模型，并写入会话日志；跳过不会被当成批准。</p>
+      </form>
+    </dialog>
+
     <dialog class="dialog wide" id="caps-dialog">
       <div class="dialog-body">
         <div class="dialog-kicker">运行环境</div>

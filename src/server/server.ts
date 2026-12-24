@@ -22,6 +22,7 @@ import type { AddressInfo } from 'node:net'
 import { PorterAI } from '../app.js'
 import type { SessionRuntime } from '../runtime.js'
 import { project } from '../core/projection.js'
+import type { QuestionAnswer } from '../core/types.js'
 import { projectTrajectory } from '../core/trajectory.js'
 import { getRequestDetail } from '../core/requests.js'
 import { describeError, HarnessError } from '../core/errors.js'
@@ -122,6 +123,21 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
     }
   }
   bindApproval(app)
+
+  /** 提问通道与审批同形：广播到所有页面，等待任意一个页面提交回答。 */
+  function bindQuestion(target: PorterAI): void {
+    target.questionBroker.setChannel((request) => {
+      broadcastAll('question', request)
+    })
+    target.questionBroker.onSettled = (request, outcome) => {
+      broadcastAll('question-settled', {
+        questionId: request.id,
+        outcome: outcome.kind,
+        by: outcome.by,
+      })
+    }
+  }
+  bindQuestion(app)
 
   function broadcast(sessionId: string, event: string, data: unknown): void {
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
@@ -283,7 +299,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
 
   async function applySettings(body: SettingsBody): Promise<Record<string, unknown>> {
     if (switching) throw new HttpError(409, '设置正在切换，请稍后再试。')
-    if (activeRuns > 0 || app.approvalBroker.pendingCount > 0) {
+    if (activeRuns > 0 || app.approvalBroker.pendingCount > 0 || app.questionBroker.pendingCount > 0) {
       throw new HttpError(409, '有会话正在运行或等待审批，请先停止或处理后再修改设置。')
     }
 
@@ -389,6 +405,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
       app = nextApp
       nextApp = undefined
       bindApproval(app)
+      bindQuestion(app)
 
       return {
         ok: true,
@@ -433,6 +450,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
           sessions: sessions.size,
           activeRuns,
           pendingApprovals: app.approvalBroker.pendingCount,
+          pendingQuestions: app.questionBroker.pendingCount,
           host,
           port,
         })
@@ -504,6 +522,19 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
         if (typeof body.approved !== 'boolean') throw new HttpError(400, 'approved 必须是布尔值')
         const ok = app.approvalBroker.resolve(id, body.approved, 'web')
         sendJson(res, ok ? 200 : 404, { ok, approvalId: id })
+        return
+      }
+      if (req.method === 'GET' && url.pathname === '/api/questions') {
+        sendJson(res, 200, { questions: app.questionBroker.list() })
+        return
+      }
+      if (req.method === 'POST' && url.pathname.startsWith('/api/questions/')) {
+        const id = url.pathname.slice('/api/questions/'.length)
+        const body = await readJson<{ answers?: unknown }>(req)
+        const answers = parseQuestionAnswers(body.answers)
+        if (answers === undefined) throw new HttpError(400, 'answers 必须是 [{id, selected, custom?}]')
+        const ok = app.questionBroker.resolve(id, answers, 'web')
+        sendJson(res, ok ? 200 : 404, { ok, questionId: id })
         return
       }
       if (req.method === 'GET' && url.pathname === '/api/sessions') {
@@ -720,6 +751,28 @@ function isAuthorized(req: IncomingMessage, url: URL, token: string | undefined)
   const header = req.headers.authorization ?? ''
   if (header === `Bearer ${token}`) return true
   return url.searchParams.get('token') === token
+}
+
+/** 校验 Web 提交的回答：[{id, selected: string[], custom?}]。 */
+function parseQuestionAnswers(raw: unknown): QuestionAnswer[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const answers: QuestionAnswer[] = []
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) return undefined
+    const record = item as Record<string, unknown>
+    if (typeof record.id !== 'string' || record.id.trim() === '') return undefined
+    if (!Array.isArray(record.selected) || record.selected.some((value) => typeof value !== 'string')) {
+      return undefined
+    }
+    if (record.custom !== undefined && typeof record.custom !== 'string') return undefined
+    const custom = typeof record.custom === 'string' ? record.custom.trim() : ''
+    answers.push({
+      id: record.id,
+      selected: record.selected as string[],
+      ...(custom === '' ? {} : { custom }),
+    })
+  }
+  return answers
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {

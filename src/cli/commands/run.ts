@@ -10,7 +10,7 @@ import type { LoopHooks, TurnResult } from '../../core/loop.js'
 import type { Phase, ToolExecution } from '../../core/pipeline.js'
 import type { SessionRuntime } from '../../runtime.js'
 import type { CliOptions } from '../args.js'
-import { createApp, installApprovalChannel, printBootLine, printError } from '../context.js'
+import { createApp, installApprovalChannel, installQuestionChannel, printBootLine, printError } from '../context.js'
 import { firstLine, formatCacheHit, formatDuration, formatCount, ui, warn } from '../ui.js'
 
 export interface ExecutedTurn {
@@ -116,6 +116,7 @@ export function printTurnFooter(executed: ExecutedTurn): void {
 export async function commandRun(options: CliOptions, task: string): Promise<number> {
   const context = await createApp(options)
   installApprovalChannel(context.app, options)
+  installQuestionChannel(context.app, options)
   let runtime: SessionRuntime | undefined
   let interrupts = 0
   const onSigint = (): void => {
@@ -164,6 +165,7 @@ export async function commandResume(options: CliOptions, id: string, task: strin
 export async function commandChat(options: CliOptions): Promise<number> {
   const context = await createApp(options)
   installApprovalChannel(context.app, options)
+  installQuestionChannel(context.app, options)
   let runtime = await context.app.createSession()
   printBootLine(context)
   console.log(ui.dim(`session ${runtime.id} · /help 查看命令，/exit 退出`))

@@ -24,6 +24,7 @@ import {
 import type { PostHook, PreHook } from './core/pipeline.js'
 import { approvalPolicy, commandPolicy, sandboxPolicy, secretPolicy, spillPolicy } from './security/policies.js'
 import { ApprovalBroker } from './security/approval.js'
+import { QuestionBroker } from './interaction/questions.js'
 import { describeSandbox } from './security/sandbox.js'
 import { ToolRegistry, type PluginHost } from './ext/registry.js'
 import { loadPlugins } from './ext/plugins.js'
@@ -95,6 +96,7 @@ export class PorterAI {
   readonly postHooks: PostHook[]
   readonly promptSections: PromptSection[]
   readonly approvalBroker: ApprovalBroker
+  readonly questionBroker: QuestionBroker
   readonly spillDir: string
   readonly adapterInfo: ResolvedAdapterInfo
   readonly webSearch?: WebSearchProvider
@@ -128,6 +130,7 @@ export class PorterAI {
     ]
     this.promptSections = []
     this.approvalBroker = new ApprovalBroker({ timeoutMs: config.approvalTimeoutMs })
+    this.questionBroker = new QuestionBroker({ timeoutMs: config.questionTimeoutMs })
     this.skills = []
     this.adapterInfo = createAdapter(config)
     if (config.web.search.enabled) {
@@ -207,6 +210,7 @@ export class PorterAI {
     for (const tool of createBuiltinTools({
       memory: config.memory.enabled,
       skills: app.skills.length > 0,
+      questionTimeoutMs: config.questionTimeoutMs,
       ...(app.webSearch === undefined
         ? {}
         : { webSearch: { maxQueries: config.web.search.maxQueries } }),
@@ -371,6 +375,7 @@ export class PorterAI {
     if (this.closed) return
     this.closed = true
     this.approvalBroker.close()
+    this.questionBroker.close()
     for (const connection of this.mcp) connection.client.close()
     this.logger.info('shutdown')
   }

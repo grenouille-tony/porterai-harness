@@ -12,6 +12,8 @@
 import type { HarnessConfig } from '../core/config.js'
 import type { Logger } from '../core/logger.js'
 import type { PromptSection } from '../core/prompt.js'
+import type { QuestionItem } from '../core/types.js'
+import type { QuestionOutcome } from '../interaction/questions.js'
 import type { TodoBoard } from '../core/todo.js'
 import type { Observations } from '../security/observation.js'
 import type { SandboxMode } from '../security/sandbox.js'
@@ -72,9 +74,14 @@ export interface ToolContext {
   web?: WebService
   /** 当前轮最近的用户任务，供搜索等工具作为原始问题上下文 */
   latestUserQuestion?: string
+  /**
+   * 向用户提问并等人回答（仅在根会话提供；子代理不提供 = 不能直接问用户）。
+   * 通道缺失、超时、取消都在返回值里表达，不抛异常。
+   */
+  askUser?: (questions: readonly QuestionItem[], signal: AbortSignal) => Promise<QuestionOutcome>
 }
 
-export type ToolCategory = 'fs' | 'shell' | 'web' | 'agent' | 'memory' | 'plan' | 'mcp' | 'other'
+export type ToolCategory = 'fs' | 'shell' | 'web' | 'agent' | 'memory' | 'plan' | 'mcp' | 'interaction' | 'other'
 
 export interface ToolDefinition {
   name: string
@@ -87,6 +94,8 @@ export interface ToolDefinition {
   paths?: (args: Record<string, unknown>) => string[]
   /** 只有明确返回 true 才允许与其它调用并发 */
   isConcurrencySafe?: (args: Record<string, unknown>) => boolean
+  /** 单次执行预算（毫秒）；未声明时用流水线默认的 toolTimeoutMs。等人回答的交互工具需要声明更长的预算 */
+  timeoutMs?: number
   category?: ToolCategory
   /** 工具可见时随请求注入的系统提示词段落（DSH/Pi 风格：工具拥有自己的 guidance）。 */
   promptSections?: readonly PromptSection[]

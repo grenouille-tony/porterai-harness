@@ -9,6 +9,7 @@ import { HarnessError, errorHint, describeError } from '../core/errors.js'
 import { loadConfig, type ConfigFlagOverrides, type HarnessConfig, type LoadedConfig } from '../core/config.js'
 import { printBanner, warn, ui } from './ui.js'
 import type { CliOptions } from './args.js'
+import type { QuestionAnswer, QuestionOption } from '../core/types.js'
 import { PorterAI } from '../app.js'
 
 export interface CliContext {
@@ -74,6 +75,69 @@ export function installApprovalChannel(app: PorterAI, options: CliOptions): void
       }
     })()
   })
+}
+
+/**
+ * 安装 CLI 提问通道：把模型的 ask_user_question 变成终端里的逐题提问。
+ * `--approve` 不自动回答问题（"批准调用"不等于"替用户做决定"）；
+ * 非 TTY 或 `--json` 不安装，工具会返回 QUESTION_UNAVAILABLE。
+ */
+export function installQuestionChannel(app: PorterAI, options: CliOptions): void {
+  if (process.stdin.isTTY !== true || options.json) return
+  app.questionBroker.setChannel((request) => {
+    void (async () => {
+      const rl = createInterface({ input: process.stdin, output: process.stdout })
+      const answers: QuestionAnswer[] = []
+      try {
+        console.log(`\n${ui.cyan('模型想问你')}`)
+        for (const question of request.questions) {
+          const header = question.header === undefined ? '' : ui.dim(`[${question.header}] `)
+          console.log(`${header}${ui.bold(question.question)}`)
+          const choices = question.options ?? []
+          choices.forEach((option, index) => {
+            const description = option.description === undefined ? '' : ui.dim(` — ${option.description}`)
+            console.log(`  ${index + 1}) ${option.label}${description}`)
+          })
+          const hint =
+            choices.length === 0
+              ? '回答（回车跳过）› '
+              : `${question.multiSelect === true ? '选编号（逗号分隔）或输入回答' : '选编号或输入回答'}（回车跳过）› `
+          const raw = (await rl.question(hint)).trim()
+          if (raw === '') {
+            answers.push({ id: question.id, selected: [] })
+            continue
+          }
+          const picked = parseChoices(raw, choices, question.multiSelect === true)
+          answers.push(
+            picked === undefined
+              ? { id: question.id, selected: [], custom: raw }
+              : { id: question.id, selected: picked },
+          )
+        }
+        app.questionBroker.resolve(request.id, answers, 'cli')
+      } catch {
+        app.questionBroker.cancel(request.id, 'cli-error')
+      } finally {
+        rl.close()
+      }
+    })()
+  })
+}
+
+/** 把终端输入解析成选项：全是合法编号才算选选项，否则当作自定义回答。 */
+function parseChoices(raw: string, choices: readonly QuestionOption[], multiSelect: boolean): string[] | undefined {
+  if (choices.length === 0) return undefined
+  const tokens = raw.split(/[,，\s]+/).filter((token) => token !== '')
+  if (tokens.length === 0) return undefined
+  const picked: string[] = []
+  for (const token of tokens) {
+    const index = Number(token)
+    if (!Number.isInteger(index) || index < 1 || index > choices.length) return undefined
+    const label = choices[index - 1]?.label
+    if (label !== undefined && !picked.includes(label)) picked.push(label)
+  }
+  if (picked.length === 0) return undefined
+  return multiSelect ? picked : picked.slice(0, 1)
 }
 
 export function printError(error: unknown): void {

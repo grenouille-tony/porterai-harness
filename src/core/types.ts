@@ -36,6 +36,8 @@ export interface Message {
   text: string
   /** 消息来源；只用于内部识别与重置，不发送给模型协议 */
   source?: MessageSource
+  /** 模型返回的思维链；DeepSeek 带 tools 的请求会回传为 reasoning_content */
+  reasoning?: string
   toolCalls?: ToolCall[]
   /** role === 'tool' 时，指向它回应的调用 */
   toolCallId?: string

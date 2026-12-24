@@ -221,18 +221,9 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
 
       const finalization = step === options.maxSteps
       if (finalization) {
+        // 保持 tools 声明不变，让最终收尾仍能命中历史前缀缓存；
+        // 只靠提示词约束，并忽略模型仍返回的工具调用。
         record('user/message', { text: FINALIZATION_NOTE(options.maxSteps), source: 'finalization' })
-        const finalHeader: RequestHeaderSnapshot = { ...requestHeader, tools: [] }
-        const previousHeaderNow = lastRequestHeaderEvent(session)
-        if (
-          previousHeaderNow === undefined ||
-          JSON.stringify(previousHeaderNow.data.header) !== JSON.stringify(finalHeader)
-        ) {
-          headerSeq = record('request/header', {
-            header: finalHeader,
-            reason: previousHeaderNow === undefined ? 'initial' : 'change',
-          }).seq
-        }
       }
 
       // ④ 调模型（流式增量是瞬态的，不进日志）。
@@ -245,7 +236,7 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         headerSeq,
       })
       const response = await options.adapter.call(
-        { messages, tools: finalization ? [] : specs },
+        { messages, tools: specs },
         {
           ...(options.signal === undefined ? {} : { signal: options.signal }),
           ...(hooks.onAssistantDelta === undefined ? {} : { onTextDelta: hooks.onAssistantDelta }),

@@ -97,7 +97,8 @@
 写 N 个原生适配器是维护负担，收益只有少数厂商特有能力。
 
 **Decision**：一个适配器 + provider 预设表；`baseUrl` 可覆盖；支持流式、工具调用、重试、超时。
-不支持的厂商特性（如某些 reasoning 字段）明确不承诺。
+不支持的厂商特性（如某些 reasoning 字段）明确不承诺；DeepSeek 思考模式携带 tools 时，
+历史 `reasoning_content` 会按 API 要求回传，以保持上下文连续和前缀缓存稳定。
 
 **Consequences**：
 

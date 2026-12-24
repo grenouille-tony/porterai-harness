@@ -84,7 +84,7 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
 | `approval` | `auto` | `auto`：按策略问；`strict`：所有变更类调用都问；`off`：所有 ask 直接拒绝 |
 | `approvalTimeoutMs` | `300000` | 审批超时（超时视为拒绝） |
 | `questionTimeoutMs` | `600000` | `ask_user_question` 等用户回答的超时（工具预算 = 此值 + 5s；超时返回 `QUESTION_TIMEOUT`） |
-| `maxSteps` | `80` | 单轮最大步数；最后一步是只收尾、不调用工具的 finalization 步骤；可在 Web「运行设置」或配置中修改 |
+| `maxSteps` | `80` | 单轮最大步数；最后一步进入收尾（不执行工具调用，但保留 tools 声明以稳定前缀缓存）；可在 Web「运行设置」或配置中修改 |
 | `maxParallelToolCalls` | `4` | 单个并行组上限 |
 | `toolTimeoutMs` | `120000` | 单次工具执行超时 |
 | `spillMaxChars` | `12000` | 超过多少字符的结果落盘 |

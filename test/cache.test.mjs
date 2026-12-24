@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { PorterAI } from '../dist/app.js'
 import { SessionLog } from '../dist/core/session.js'
 import { TimeContext } from '../dist/core/context.js'
-import { createOpenAiAdapter } from '../dist/llm/openai.js'
+import { buildOpenAiRequestBody, createOpenAiAdapter, shouldReplayReasoning } from '../dist/llm/openai.js'
 import { createDynamicAdapter, createScriptedAdapter } from '../dist/llm/mock.js'
 import { formatCacheHit } from '../dist/cli/ui.js'
 import { makeConfig } from './helpers.mjs'
@@ -135,6 +135,79 @@ test('缓存：会话用量聚合命中与未命中 token', () => {
     cacheMissTokens: 70,
     estimated: false,
   })
+})
+
+test('思考：DeepSeek 请求体回传历史 reasoning_content', () => {
+  const request = {
+    messages: [
+      { role: 'user', text: 'q' },
+      { role: 'assistant', text: 'a', reasoning: 'prior thinking', toolCalls: [] },
+      { role: 'user', text: 'next' },
+    ],
+    tools: [],
+  }
+  const deepseek = buildOpenAiRequestBody(request, {
+    model: 'deepseek-flash',
+    temperature: 0,
+    streaming: false,
+    includeReasoning: true,
+  })
+  assert.equal(deepseek.messages[1].reasoning_content, 'prior thinking')
+  const plain = buildOpenAiRequestBody(request, { model: 'gpt-4o', temperature: 0, streaming: false })
+  assert.equal('reasoning_content' in plain.messages[1], false)
+  assert.equal(shouldReplayReasoning('deepseek', 'deepseek-flash'), true)
+  assert.equal(shouldReplayReasoning('openai', 'gpt-4o'), false)
+})
+
+test('思考：assistant 消息的 reasoning 进入派生历史', () => {
+  const session = SessionLog.create('s-reasoning-history')
+  session.append('assistant/message', { text: 'ok', reasoning: 'thinking', toolCalls: [] })
+  assert.equal(session.deriveMessages()[0].reasoning, 'thinking')
+})
+
+test('思考：DeepSeek 适配器实际请求回传 reasoning_content', async () => {
+  let body
+  const server = createServer((request, response) => {
+    let raw = ''
+    request.on('data', (chunk) => { raw += chunk })
+    request.on('end', () => {
+      body = JSON.parse(raw)
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({
+        choices: [{ message: { content: 'ok', tool_calls: [] }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1, completion_tokens: 1 },
+      }))
+    })
+  })
+  await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  try {
+    const address = server.address()
+    assert.ok(address !== null && typeof address === 'object')
+    const adapter = createOpenAiAdapter({
+      apiKey: 'test-key',
+      baseUrl: `http://127.0.0.1:${address.port}`,
+      model: 'deepseek-flash',
+      headers: {},
+      temperature: 0,
+      requestTimeoutMs: 5000,
+      retries: 0,
+      streaming: false,
+    }, 'deepseek')
+    await adapter.call({
+      messages: [
+        { role: 'user', text: 'q' },
+        { role: 'assistant', text: 'a', reasoning: 'think', toolCalls: [] },
+        { role: 'user', text: 'next' },
+      ],
+      tools: [],
+    })
+    assert.equal(body.messages[1].reasoning_content, 'think')
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
 })
 
 test('缓存：展示命中 token 与命中率', () => {

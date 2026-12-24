@@ -30,6 +30,8 @@ interface WireToolCall {
 interface WireMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
   content: string | null
+  /** DeepSeek 思考模式 + tools 时需要回传的历史思维链 */
+  reasoning_content?: string
   tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>
   tool_call_id?: string
 }
@@ -64,7 +66,13 @@ interface ChatCompletionChunk {
 
 const RETRYABLE_STATUS = new Set([408, 409, 425, 429, 500, 502, 503, 504])
 
+/** DeepSeek 思考模式在携带 tools 时要求完整回传历史 reasoning_content。 */
+export function shouldReplayReasoning(provider: string, model: string): boolean {
+  return provider.toLowerCase() === 'deepseek' || model.toLowerCase().includes('deepseek')
+}
+
 export function createOpenAiAdapter(context: AdapterFactoryContext, id = 'openai'): LlmAdapter {
+  const includeReasoning = shouldReplayReasoning(id, context.model)
   return {
     id,
     name: `${id}:${context.model}`,
@@ -83,7 +91,7 @@ export function createOpenAiAdapter(context: AdapterFactoryContext, id = 'openai
 
       while (true) {
         try {
-          const response = await fetchOnce(context, request, options, streaming, () => {
+          const response = await fetchOnce(context, request, options, streaming, includeReasoning, () => {
             emittedAny = true
           })
           if (response.usage === undefined) {
@@ -112,6 +120,8 @@ export interface OpenAiBodyOptions {
   temperature: number
   maxOutputTokens?: number
   streaming: boolean
+  /** 是否在 assistant 消息上回传 DeepSeek reasoning_content */
+  includeReasoning?: boolean
 }
 
 /** 与 fetchOnce 共用同一份序列化逻辑；请求详情用它生成 HTTP body 预览。 */
@@ -121,7 +131,7 @@ export function buildOpenAiRequestBody(
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: options.model,
-    messages: toWireMessages(request.messages),
+    messages: toWireMessages(request.messages, options.includeReasoning === true),
     temperature: options.temperature,
     stream: options.streaming,
   }
@@ -141,6 +151,7 @@ async function fetchOnce(
   request: LlmRequest,
   options: LlmCallOptions,
   streaming: boolean,
+  includeReasoning: boolean,
   markEmitted: () => void,
 ): Promise<LlmResponse> {
   const controller = new AbortController()
@@ -154,6 +165,7 @@ async function fetchOnce(
     temperature: context.temperature,
     ...(context.maxOutputTokens === undefined ? {} : { maxOutputTokens: context.maxOutputTokens }),
     streaming,
+    includeReasoning,
   })
 
   const headers: Record<string, string> = {
@@ -320,7 +332,7 @@ function toTokenUsage(usage: WireUsage): TokenUsage {
   }
 }
 
-function toWireMessages(messages: readonly Message[]): WireMessage[] {
+function toWireMessages(messages: readonly Message[], includeReasoning: boolean): WireMessage[] {
   const out: WireMessage[] = []
   for (const message of messages) {
     if (message.role === 'tool') {
@@ -341,6 +353,9 @@ function toWireMessages(messages: readonly Message[]): WireMessage[] {
       out.push({
         role: 'assistant',
         content: message.text === '' && toolCalls.length > 0 ? null : message.text,
+        ...(includeReasoning && message.reasoning !== undefined && message.reasoning !== ''
+          ? { reasoning_content: message.reasoning }
+          : {}),
         ...(toolCalls.length === 0 ? {} : { tool_calls: toolCalls }),
       })
       continue

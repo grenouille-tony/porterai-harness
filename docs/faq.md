@@ -224,6 +224,7 @@ porterai serve --cwd D:\my-project --sandbox=workspace-write
 思考内容来自模型返回的 `reasoning_content`。当前 DeepSeek API 里 `deepseek-chat` 不返回该字段；
 请在运行设置里选择会返回它的模型，例如 `deepseek-flash`、`deepseek-v4-pro` 或 `deepseek-reasoner`。
 返回后 Web UI 会显示可折叠的「思考过程」，CLI 也会流式打印灰色的思考内容。
+DeepSeek 在携带 tools 的对话中会按 API 要求把历史 `reasoning_content` 一并回传，保持思考上下文和前缀缓存稳定。
 
 ### `.env` 放在仓库根目录为什么没生效？
 

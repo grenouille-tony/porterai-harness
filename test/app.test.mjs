@@ -236,13 +236,15 @@ test('app：有搜索凭据时注册 web_search 并报告 ready', async () => {
   }
 })
 
-test('app：达到 maxSteps 时进入只收尾步骤，不使用工具并保留最终回答', async () => {
+test('app：达到 maxSteps 时进入收尾步骤，不执行工具并保留最终回答', async () => {
   const { config, cleanup } = makeConfig()
   config.maxSteps = 3
   const requests = []
   const adapter = createDynamicAdapter('test', (request) => {
     requests.push(request)
-    if (request.tools.length === 0) return { text: '收尾答案', toolCalls: [] }
+    if (request.messages.some((message) => message.role === 'user' && message.text.includes('步数预算已用尽'))) {
+      return { text: '收尾答案', toolCalls: [] }
+    }
     return {
       text: '继续调查',
       toolCalls: [{
@@ -262,11 +264,12 @@ test('app：达到 maxSteps 时进入只收尾步骤，不使用工具并保留�
       assert.equal(result.steps, 3)
       assert.equal(requests.length, 3)
       assert.equal(requests[0].tools.length > 0, true)
-      assert.equal(requests[2].tools.length, 0)
+      assert.equal(requests[2].tools.length > 0, true)
       assert.ok(requests[2].messages.some((message) => message.role === 'user' && message.text.includes('步数预算已用尽')))
       assert.ok(runtime.session.events.some((event) => event.type === 'user/message' && event.data.source === 'finalization'))
       const lastHeader = runtime.session.events.filter((event) => event.type === 'request/header').at(-1)
-      assert.equal(lastHeader.data.header.tools.length, 0)
+      assert.equal(lastHeader.data.header.tools.length > 0, true)
+      assert.equal(runtime.session.events.filter((event) => event.type === 'request/header').length, 1)
       const view = project(runtime.session, { cwd: config.workspace, createdAt: Date.now() })
       assert.equal(view.status.endedWith, 'max-steps')
     } finally {
@@ -284,7 +287,7 @@ test('app：maxSteps 收尾模型仍试图调用工具时不会执行，并返�
   let calls = 0
   const adapter = createDynamicAdapter('test', (request) => {
     calls += 1
-    if (request.tools.length === 0) {
+    if (request.messages.some((message) => message.role === 'user' && message.text.includes('步数预算已用尽'))) {
       return { text: '', toolCalls: [{ id: 'ignored', name: 'todo_write', args: {} }] }
     }
     return {

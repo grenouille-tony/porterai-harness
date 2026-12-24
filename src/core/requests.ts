@@ -5,7 +5,7 @@
  * system prompt、上下文替换、工具结果都以当时生效的版本为准，而不是当前会话状态。
  */
 
-import { buildOpenAiRequestBody } from '../llm/openai.js'
+import { buildOpenAiRequestBody, shouldReplayReasoning } from '../llm/openai.js'
 import type { RequestHeaderSnapshot } from './events.js'
 import { SessionLog } from './session.js'
 import type { Message } from './types.js'
@@ -59,11 +59,12 @@ export function getRequestDetail(session: SessionLog, requestId: string): Reques
         {
           model: header.model,
           temperature: header.config.temperature,
-          ...(header.config.maxOutputTokens === undefined
-            ? {}
-            : { maxOutputTokens: header.config.maxOutputTokens }),
-          streaming: header.config.streaming,
-        },
+            ...(header.config.maxOutputTokens === undefined
+              ? {}
+              : { maxOutputTokens: header.config.maxOutputTokens }),
+            streaming: header.config.streaming,
+            includeReasoning: shouldReplayReasoning(header.provider, header.model),
+          },
       ),
     }
   }

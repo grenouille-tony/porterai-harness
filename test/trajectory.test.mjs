@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SessionLog } from '../dist/core/session.js'
 import { projectTrajectory } from '../dist/core/trajectory.js'
@@ -235,10 +235,17 @@ test('轨迹：分页窗口按 seq 切片，hasMore/nextBefore 指向更早历�
   assert.equal(fromStart.hasMore, false)
 })
 
-test('循环：系统提示词更新使用 replace，请求头只在工具变化时记录', async () => {
+test('循环：项目说明与技能作为上下文更新，系统提示词保持稳定', async () => {
   const { config, cleanup } = makeConfig()
   config.instructions = ['PORTERAI.md']
+  config.skillsDirs = [join(config.workspace, 'skills')]
   writeFileSync(join(config.workspace, 'PORTERAI.md'), 'RULE A\n', 'utf8')
+  mkdirSync(join(config.workspace, 'skills', 'review'), { recursive: true })
+  writeFileSync(
+    join(config.workspace, 'skills', 'review', 'SKILL.md'),
+    ['---', 'name: review', 'description: 代码审查清单', '---', '', '# 审查'].join('\n'),
+    'utf8',
+  )
   const app = await PorterAI.create(config, {
     adapterFactory: () => createScriptedAdapter([
       { text: 'first answer', toolCalls: [] },
@@ -255,30 +262,100 @@ test('循环：系统提示词更新使用 replace，请求头只在工具变化
       assert.equal(firstHeaders[0].data.reason, 'initial')
       assert.ok(firstHeaders[0].data.header.tools.some((tool) => tool.name === 'read_file'))
       const firstSystem = runtime.session.events.find((event) => event.type === 'system/message')
-      assert.ok((firstSystem.data.sections ?? []).some((section) => section.name === 'instructions'))
-      assert.match(firstSystem.data.text, /RULE A/)
+      assert.ok(firstSystem !== undefined)
+      assert.equal(
+        (firstSystem.data.sections ?? []).some((section) => section.name === 'instructions' || section.name === 'skills'),
+        false,
+      )
+      assert.equal(firstSystem.data.text.includes('RULE A'), false)
+      const firstInstructions = runtime.session.events.filter(
+        (event) => event.type === 'user/message' && event.data.source === 'instructions-context',
+      )
+      assert.equal(firstInstructions.length, 1)
+      assert.match(firstInstructions[0].data.text, /RULE A/)
+      const firstSkills = runtime.session.events.filter(
+        (event) => event.type === 'user/message' && event.data.source === 'skills-context',
+      )
+      assert.equal(firstSkills.length, 1)
+      assert.match(firstSkills[0].data.text, /代码审查清单/)
 
       writeFileSync(join(config.workspace, 'PORTERAI.md'), 'RULE B CHANGED\n', 'utf8')
       await runtime.run('second')
       const systems = runtime.session.events.filter((event) => event.type === 'system/message')
-      assert.equal(systems.length, 2)
-      assert.equal(systems[1].surfaceOp?.op, 'replace')
-      assert.match(systems[1].data.text, /RULE B CHANGED/)
+      assert.equal(systems.length, 1)
       assert.equal(runtime.session.deriveMessages().filter((message) => message.role === 'system').length, 1)
+      const instructionsContexts = runtime.session.events.filter(
+        (event) => event.type === 'user/message' && event.data.source === 'instructions-context',
+      )
+      assert.equal(instructionsContexts.length, 2)
+      assert.match(instructionsContexts[1].data.text, /RULE B CHANGED/)
+      assert.equal(instructionsContexts[1].data.text.includes('RULE A'), false)
+      assert.equal(
+        runtime.session.events.filter(
+          (event) => event.type === 'user/message' && event.data.source === 'skills-context',
+        ).length,
+        1,
+      )
       assert.equal(runtime.session.events.filter((event) => event.type === 'request/header').length, 1)
 
       const prompts = projectTrajectory(runtime.session).items.filter((item) => item.kind === 'prompt')
-      assert.equal(prompts.length, 2)
+      assert.equal(prompts.length, 1)
       assert.equal(prompts[0].change, 'initial')
-      assert.equal(prompts[1].change, 'system')
-      assert.match(prompts[1].system, /RULE B CHANGED/)
+      assert.equal((prompts[0].system ?? '').includes('RULE B CHANGED'), false)
 
       const requests = runtime.session.events.filter((event) => event.type === 'request')
       assert.equal(requests.length, 2)
       const detail = getRequestDetail(runtime.session, requests[1].data.requestId)
       assert.ok(detail !== undefined)
       assert.equal(detail.messages.filter((message) => message.role === 'system').length, 1)
-      assert.match(detail.messages[0].text, /RULE B CHANGED/)
+      assert.equal(detail.messages.find((message) => message.role === 'system').text.includes('RULE B CHANGED'), false)
+      assert.ok(detail.messages.some((message) => message.text.includes('RULE B CHANGED')))
+      assert.ok(detail.messages.some((message) => message.text.includes('代码审查清单')))
+      const contextItem = projectTrajectory(runtime.session).items
+        .filter((item) => item.kind === 'context' && item.source === 'instructions-context')
+        .at(-1)
+      assert.ok(contextItem !== undefined)
+      assert.match(contextItem.text, /RULE B CHANGED/)
+    } finally {
+      await runtime.close()
+    }
+  } finally {
+    await app.close()
+    cleanup()
+  }
+})
+
+test('循环：工具集合变化使用 replace 更新系统提示词', async () => {
+  const { config, cleanup } = makeConfig()
+  const app = await PorterAI.create(config, {
+    adapterFactory: () => createScriptedAdapter([
+      { text: 'first answer', toolCalls: [] },
+      { text: 'second answer', toolCalls: [] },
+    ]),
+    skipMcp: true,
+  })
+  try {
+    const runtime = await app.createSession()
+    try {
+      await runtime.run('first')
+      runtime.registry.register({
+        source: 'plugin',
+        origin: 'test',
+        tool: {
+          name: 'extra_tool',
+          description: 'Extra tool',
+          parameters: { type: 'object', properties: {} },
+          execute: async () => 'ok',
+          promptSections: [{ name: 'tool:extra', order: 9999, text: 'EXTRA GUIDANCE' }],
+        },
+      })
+      await runtime.run('second')
+      const systems = runtime.session.events.filter((event) => event.type === 'system/message')
+      assert.equal(systems.length, 2)
+      assert.equal(systems[1].surfaceOp?.op, 'replace')
+      assert.match(systems[1].data.text, /EXTRA GUIDANCE/)
+      const headers = runtime.session.events.filter((event) => event.type === 'request/header')
+      assert.equal(headers.length, 2)
     } finally {
       await runtime.close()
     }

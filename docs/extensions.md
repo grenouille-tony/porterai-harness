@@ -156,7 +156,7 @@ description: 结构化代码审查：正确性/安全/可维护性/可测试性�
 
 ### 渐进披露
 
-提示词里只有：
+上下文里只有：
 
 ```text
 可用技能（需要具体步骤时，用 skill 工具按名字加载完整正文）：
@@ -167,7 +167,7 @@ description: 结构化代码审查：正确性/安全/可维护性/可测试性�
 
 ### 技能 vs 项目说明
 
-- `PORTERAI.md`：**每次**都进系统提示词，写项目级事实与硬约定；
+- `PORTERAI.md`：**每次**都作为上下文快照注入，写项目级事实与硬约定；
 - 技能：**按需**加载，写可复用的流程/清单。
 
 ## 三、MCP
@@ -228,10 +228,6 @@ stdio，一行一条 JSON-RPC 2.0：
 
 ```text
 -1000 identity
-100  instructions（PORTERAI.md / AGENTS.md）
-300  skills
- 400  policy
- 500  scope
 1100  tool:read         （read_file 可见时）
 1200  tool:write        （write_file 可见时）
 1300  tool:edit         （edit_file 可见时）
@@ -246,12 +242,17 @@ stdio，一行一条 JSON-RPC 2.0：
 2800  tool:subagent     （子代理工具可见时）
 2900  tool:workflow     （workflow 可见时）
 5000+ 插件自定义段落
-9000  file-references  （本地文件链接和交付说明）
+9000  file-references  （本地文件链接、最终回答简洁性）
 ```
 
 段落名不能重复；空段落会被丢弃。顺序由集中定义的 `PROMPT_ORDERS` 决定，和插件加载顺序无关；
 `tool:*` 段落由工具定义提供，工具不可见时不会注入。完整参数仍由 API 的 `tools` 字段传递。
 `porterai prompt` 可以查看组装结果与各段字符数。
+核心不再生成默认的 `policy`/`scope` 段落；对应的 `PROMPT_ORDERS.POLICY`/`SCOPE` 排序槽保留给
+需要模型可见策略的插件使用。
+项目说明（`PORTERAI.md` / `AGENTS.md`）和技能目录作为 `instructions-context` /
+`skills-context` 用户上下文消息注入，不占用系统提示词段落；`PROMPT_ORDERS.INSTRUCTIONS` /
+`PROMPT_ORDERS.SKILLS` 排序槽也保留给插件使用。
 
 工具指导示例：
 

@@ -179,10 +179,13 @@ export async function compactIfNeeded(
 
   const toSummarize: Message[] = []
   for (const entry of shadowed) {
-    // 运行时/时间上下文不进摘要：它们不是"发生过的事"，只是当时的快照。
+    // 运行时/时间/项目说明/技能上下文不进摘要：它们不是"发生过的事"，只是当时的快照。
     if (
       entry.event.type === 'user/message' &&
-      (entry.event.data.source === 'runtime-context' || entry.event.data.source === 'time-context')
+      (entry.event.data.source === 'runtime-context'
+        || entry.event.data.source === 'time-context'
+        || entry.event.data.source === 'instructions-context'
+        || entry.event.data.source === 'skills-context')
     ) continue
     toSummarize.push(entry.message)
   }

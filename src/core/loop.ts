@@ -24,7 +24,14 @@ import type { ToolPipeline, ToolExecution, ToolOutcome } from './pipeline.js'
 import type { SandboxMode } from '../security/sandbox.js'
 import type { Observations } from '../security/observation.js'
 import type { PromptAssembler, PromptContext } from './prompt.js'
-import { TimeContext, type RuntimeContext } from './context.js'
+import {
+  NO_INSTRUCTIONS_CONTEXT,
+  NO_SKILLS_CONTEXT,
+  TimeContext,
+  renderInstructionsContext,
+  renderSkillsContext,
+  type RuntimeContext,
+} from './context.js'
 import { orderTools } from './tool-order.js'
 import type { CompactionOptions, CompactionRecord } from './compaction.js'
 import { compactIfNeeded } from './compaction.js'
@@ -123,6 +130,36 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
   const usage: TokenUsage = { input: 0, output: 0, estimated: false }
   /** 用函数读取，避免 TS 对 `options.signal?.aborted` 做跨 await 的窄化。 */
   const aborted = (): boolean => options.signal?.aborted === true
+  const runtimeContextText = options.runtime.render({
+    workspace: options.cwd,
+    sandbox: options.sandbox,
+    approval: options.promptContext.approval,
+    model: options.promptContext.model,
+    platform: options.promptContext.platform,
+  })
+  const instructionsContextText = renderInstructionsContext(options.promptContext.instructions ?? [])
+  const skillsContextText = renderSkillsContext(options.promptContext.skills ?? [])
+
+  /** 稳定上下文只在内容变化时追加；压缩可能遮蔽它，调用方会在压缩后再次执行本函数。 */
+  const ensureContextMessage = (source: MessageSource, text: string): void => {
+    const previous = session.lastUserMessageNode(source)
+    const previousEvent = previous === undefined ? undefined : session.eventAt(previous)
+    if (previousEvent?.type === 'user/message' && previousEvent.data.text === text) return
+    record('user/message', { text, source })
+  }
+  const injectStableContexts = (): void => {
+    ensureContextMessage('runtime-context', runtimeContextText)
+    if (instructionsContextText !== undefined) {
+      ensureContextMessage('instructions-context', instructionsContextText)
+    } else if (session.lastUserMessageNode('instructions-context') !== undefined) {
+      ensureContextMessage('instructions-context', NO_INSTRUCTIONS_CONTEXT)
+    }
+    if (skillsContextText !== undefined) {
+      ensureContextMessage('skills-context', skillsContextText)
+    } else if (session.lastUserMessageNode('skills-context') !== undefined) {
+      ensureContextMessage('skills-context', NO_SKILLS_CONTEXT)
+    }
+  }
 
   record('turn/start', { turn })
   const assembly = options.prompt.assemble(options.promptContext)
@@ -194,20 +231,9 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         record('user/message', { text, source: 'job-notice' })
       }
 
-      // ② 运行事实只在变化时追加；时间采样单独按刷新间隔注入，避免每步都写一条历史。
-      // 前缀缓存按消息顺序匹配：两者都只追加、不改写旧消息。
-      const contextText = options.runtime.render({
-        workspace: options.cwd,
-        sandbox: options.sandbox,
-        approval: options.promptContext.approval,
-        model: options.promptContext.model,
-        platform: options.promptContext.platform,
-      })
-      const previous = session.lastRuntimeContextNode()
-      const previousEvent = previous === undefined ? undefined : session.eventAt(previous)
-      if (previousEvent?.type !== 'user/message' || previousEvent.data.text !== contextText) {
-        record('user/message', { text: contextText, source: 'runtime-context' })
-      }
+      // ② 运行事实、项目说明、技能目录作为稳定上下文只在变化时追加；时间采样单独按刷新间隔注入，
+      // 避免每步都写一条历史。前缀缓存按消息顺序匹配：都只追加、不改写旧消息。
+      injectStableContexts()
       const timeText = timeContext.render({ turn, step })
       if (timeText !== undefined) {
         record('user/message', { text: timeText, source: 'time-context' })
@@ -218,6 +244,8 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         const compacted = await compactIfNeeded(session, options.compaction)
         if (compacted !== null) hooks.onCompaction?.(compacted)
       }
+      // 压缩可能遮蔽刚追加的稳定上下文；在请求前补回最近一份（与 DSH 的 required context 行为一致）。
+      injectStableContexts()
 
       const finalization = step === options.maxSteps
       if (finalization) {

@@ -139,7 +139,7 @@ porterai init
 
 ```text
 porterai.config.json     模型/沙箱/压缩/并发/扩展
-PORTERAI.md              给 agent 的项目说明（自动进系统提示词）
+PORTERAI.md              给 agent 的项目说明（自动作为上下文注入）
 .env.example             密钥模板
 skills/example/SKILL.md  示例技能
 .porterai/               运行状态（已 gitignore）

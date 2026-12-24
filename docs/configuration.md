@@ -123,7 +123,8 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
 触发压缩后先把超过 `toolResultPruneThresholdChars` 的工具结果裁剪为
 `toolResultPruneHeadChars` + 标记 + `toolResultPruneTailChars`，再用重新计算后的上下文决定是否需要摘要；
 原始工具结果仍保留在 session log 中。
-`keepTail` 按 surface 消息节点数保留。系统提示词永不压。
+`keepTail` 按 surface 消息节点数保留。系统提示词永不压；`runtime-context` /
+`instructions-context` / `skills-context` 被压缩遮蔽时会在下一次请求前重新注入。
 
 ### 多智能体
 

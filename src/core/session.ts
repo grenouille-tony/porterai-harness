@@ -9,7 +9,7 @@
  * 读代码的顺序建议：append → applySurface → deriveMessages → repair。
  */
 
-import type { Message, TokenUsage } from './types.js'
+import type { Message, MessageSource, TokenUsage } from './types.js'
 import { HarnessError } from './errors.js'
 import type {
   SessionEvent,
@@ -176,15 +176,20 @@ export class SessionLog {
     return event
   }
 
-  /** 最近一个"运行时上下文"节点的 seq。 */
-  lastRuntimeContextNode(): number | undefined {
+  /** 最近一个指定来源的用户上下文节点的 seq。 */
+  lastUserMessageNode(source: MessageSource): number | undefined {
     for (let index = this.nodes.length - 1; index >= 0; index -= 1) {
       const seq = this.nodes[index]
       if (seq === undefined) continue
       const event = this.log[seq]
-      if (event?.type === 'user/message' && event.data.source === 'runtime-context') return seq
+      if (event?.type === 'user/message' && event.data.source === source) return seq
     }
     return undefined
+  }
+
+  /** 最近一个"运行时上下文"节点的 seq。 */
+  lastRuntimeContextNode(): number | undefined {
+    return this.lastUserMessageNode('runtime-context')
   }
 
   /** 最近一个"系统提示词"节点的 seq（系统提示词变化时原地替换，避免保留旧版本）。 */

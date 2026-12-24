@@ -841,6 +841,8 @@ function contextLabel(source) {
   switch (source) {
     case 'runtime-context': return '运行时上下文'
     case 'time-context': return '时间上下文'
+    case 'instructions-context': return '项目说明'
+    case 'skills-context': return '技能目录'
     case 'job-notice': return '后台任务通知'
     case 'goal-round': return '目标轮次'
     case 'compaction-error': return '压缩错误'
@@ -2644,6 +2646,10 @@ function labelForSource(source) {
       return '运行时'
     case 'time-context':
       return '时间'
+    case 'instructions-context':
+      return '项目说明'
+    case 'skills-context':
+      return '技能'
     case 'finalization':
       return '步数收尾'
     default:

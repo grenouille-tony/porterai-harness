@@ -50,11 +50,13 @@ test('提示词：核心 section 稳定，工具段落按可见工具注入', ()
   const withoutTools = assemble([])
   assert.deepEqual(
     withoutTools.sections.map((section) => section.name),
-    ['identity', 'policy', 'scope', 'file-references'],
+    ['identity', 'file-references'],
   )
   assert.equal(withoutTools.text.includes('文件操作：'), false)
   assert.equal(withoutTools.text.includes('命令执行：'), false)
   assert.equal(withoutTools.text.includes('网页与外部资料：'), false)
+  assert.equal(withoutTools.text.includes('硬规则：'), false)
+  assert.equal(withoutTools.text.includes('任务范围：'), false)
 
   const withBuiltin = assemble(builtinTools)
   const names = withBuiltin.sections.map((section) => section.name)
@@ -67,6 +69,27 @@ test('提示词：核心 section 稳定，工具段落按可见工具注入', ()
   assert.equal(withBuiltin.text.includes('只能使用工作目录内的路径'), false)
   assert.equal(withBuiltin.text.includes('你是 PorterAI Harness 驱动的本地 AI'), false)
   assert.ok(withBuiltin.text.length < 6_000, '默认工具指导应保持精简')
+})
+
+test('提示词：最终回答要求简洁并区分验证状态', () => {
+  const text = sectionText('file-references', builtinTools)
+  assert.equal(text.includes('列出主要输出'), false)
+  assert.match(text, /不要逐文件复述/)
+  assert.match(text, /未验证/)
+})
+
+test('提示词：项目说明和技能只通过上下文注入，不进入系统提示词', () => {
+  const assembled = new PromptAssembler(defaultSections()).assemble({
+    ...context,
+    tools: builtinTools,
+    toolSections: allToolSections,
+    instructions: [{ file: 'PORTERAI.md', text: 'RULE X' }],
+    skills: [{ name: 'review', description: '代码审查清单' }],
+  })
+  assert.equal(assembled.text.includes('RULE X'), false)
+  assert.equal(assembled.text.includes('代码审查清单'), false)
+  assert.equal(assembled.sections.some((section) => section.name === 'instructions'), false)
+  assert.equal(assembled.sections.some((section) => section.name === 'skills'), false)
 })
 
 test('提示词：文件工具各自拥有 guidance，不依赖不可见工具', () => {
@@ -158,8 +181,8 @@ test('提示词：段落顺序稳定、同名不会重复、同一上下文结�
   const orders = first.sections.map((section) => section.order)
   assert.deepEqual(orders, [...orders].sort((a, b) => a - b))
   assert.equal(new Set(first.sections.map((section) => section.name)).size, first.sections.length)
-  const policy = first.sections.find((section) => section.name === 'policy')
-  assert.ok(policy !== undefined && policy.chars > 0)
+  assert.equal(first.sections.some((section) => section.name === 'policy'), false)
+  assert.equal(first.sections.some((section) => section.name === 'scope'), false)
 })
 
 test('提示词：complete section 替换其它段落，多个 complete 直接失败', () => {

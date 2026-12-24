@@ -118,7 +118,7 @@ longrun   目标状态机 / 定时补发 / 跨会话检索
 | `todo_write` | 计划板 | 变化写入 `todo/updated` 事件 |
 | `ask_user_question` | 向用户提问/确认/选择 | 等待回答（CLI TTY / Web）；无通道 `QUESTION_UNAVAILABLE`；子代理 `DELEGATED_CALLER`；写入 `question/*` |
 | `memory_search` | 跨会话检索证据 | 返回 `sessionId` + 原文片段 |
-| `skill` | 按需加载技能正文 | 渐进披露，提示词只放摘要 |
+| `skill` | 按需加载技能正文 | 渐进披露，上下文只放摘要 |
 
 多智能体工具：`bg_task`、`job_list`、`job_output`、`job_kill`、`subagent`、`wait_agent`、`list_agents`、`cancel_agent`、`workflow`。
 
@@ -136,7 +136,7 @@ secrets = 参数/日志/配置输出脱敏；疑似真实凭据直接拒绝
 ### 3. 扩展：插件 / 技能 / MCP
 
 - **插件**：一个导出 `{ name, apply(host) }` 的本地 `.mjs` 或 npm 包，可加工具、策略、提示词段落、技能目录。
-- **技能**：一个目录 + 带 frontmatter 的 `SKILL.md`；提示词只放名字与描述，正文按需加载。
+- **技能**：一个目录 + 带 frontmatter 的 `SKILL.md`；上下文只放名字与描述，正文按需加载。
 - **MCP**：stdio JSON-RPC，支持 initialize / 分页 tools-list / tools-call；远端工具自动获得校验、沙箱、超时与落盘。
 
 示例在 [`examples/`](examples/)：

@@ -3,13 +3,15 @@
  *
  * 设计原则：
  *   - 系统提示词是**有序 section 的集合**，按集中定义的 order 升序拼接；
- *   - 通用规则留在核心 section，工具使用规则由各工具的 promptSections 贡献；
+ *   - 核心只保留最小身份和最终回答/文件引用契约；安全与权限由策略层强制，
+ *     项目说明/技能作为上下文消息提供，不再写死全局 policy/scope；
+ *   - 工具使用规则由各工具的 promptSections 贡献；
  *   - 工具不可见时不会注入该工具的 section；
  *   - 动态事实（时间、运行事实）仍放在 core/context.ts，不污染稳定 prompt；
  *   - order 不是优先级：它只保证确定性；同名重复会 fail loud。
  *
- * 参考 DSH 的 prompt 分层：稳定身份/环境/项目说明/技能/政策在前，工具指导按工具
- * 的 order 分散在后面；插件还可以通过 PluginHost.addPromptSection 追加段落。
+ * 参考 DSH 的 prompt 分层：核心只保留稳定身份与回复契约，工具指导按工具的
+ * order 分散在后面；插件还可以通过 PluginHost.addPromptSection 追加段落。
  */
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -34,7 +36,9 @@ export interface PromptContext {
   platform: string
   tools: readonly string[]
   plugins?: readonly string[]
+  /** 技能摘要；由 loop 作为 skills-context 消息注入，不是系统提示词段落 */
   skills?: readonly PromptSkill[]
+  /** 项目说明；由 loop 作为 instructions-context 消息注入，不是系统提示词段落 */
   instructions?: readonly LoadedInstruction[]
   /** 当前激活工具的 prompt 贡献；由 runtime/app 按 registry 收集 */
   toolSections?: readonly PromptSection[]
@@ -149,55 +153,6 @@ export function defaultSections(): PromptSection[] {
       order: PROMPT_ORDERS.IDENTITY,
       text: [
         '你是 PorterAI Harness 驱动的编码 agent，在用户的工作目录中工作。',
-        '你可以读写文件、执行命令、调用工具（包括 MCP）并委派子代理；工具调用会记录到可审计的会话日志。',
-        '以现有代码和工具结果为依据，做最小必要修改，完成后说明验证结果。',
-      ].join('\n'),
-    },
-    {
-      name: 'instructions',
-      order: PROMPT_ORDERS.INSTRUCTIONS,
-      text: (ctx) => {
-        const instructions = ctx.instructions ?? []
-        if (instructions.length === 0) return ''
-        return [
-          '项目说明（来自工作目录，优先级高于默认习惯，但低于用户的直接指令）：',
-          ...instructions.map((item) => `--- ${item.file} ---\n${item.text}`),
-        ].join('\n\n')
-      },
-    },
-    {
-      name: 'skills',
-      order: PROMPT_ORDERS.SKILLS,
-      // 技能只放摘要：几十个技能也就几百 token，正文在需要时才用 skill 工具取。
-      text: (ctx) => {
-        const skills = ctx.skills ?? []
-        if (skills.length === 0) return ''
-        return [
-          '可用技能（需要具体步骤/清单时，用 skill 工具按名字加载完整正文）：',
-          ...skills.map((skill) => `- ${skill.name}: ${skill.description}`),
-        ].join('\n')
-      },
-    },
-    {
-      name: 'policy',
-      order: PROMPT_ORDERS.POLICY,
-      text: [
-        '硬规则：',
-        '1. 修改已有文件前必须先 read_file；文件不存在也先读一次确认不存在。',
-        '2. 文件访问和修改受当前沙箱策略约束；工作区外访问、read-only 下的写入或命令按审批策略处理；' +
-          '无审批通道、拒绝或超时不会执行；.git/.porterai 写入、危险命令和密钥硬拒绝不可通过审批绕过。',
-        '3. 不要输出、写入或提交密钥、凭据；不要主动读取 .env、凭据文件或私钥，除非用户明确要求且实际策略允许。',
-        '4. 以工具结果、文件内容和测试输出作为证据；未验证的结果必须明确说明，不能声称完成未执行或未验证的工作。',
-        '5. 工具错误以工具返回的错误码和恢复提示为准，不要重复同一个失败调用。',
-      ].join('\n'),
-    },
-    {
-      name: 'scope',
-      order: PROMPT_ORDERS.SCOPE,
-      text: [
-        '任务范围：',
-        '- 当前任务不是修改 PorterAI Harness 本身时，不要主动调查 PorterAI 源码、历史会话、测试 fixture 或临时脚本；只读取当前任务需要的文件。',
-        '- 用户明确询问 PorterAI 的实现、配置或日志时，再读取相关源码、文档或会话记录。',
       ].join('\n'),
     },
     {
@@ -207,7 +162,8 @@ export function defaultSections(): PromptSection[] {
         '文件引用：',
         '- 回答中提及已存在的本地文件时，使用 Markdown 链接 `[文件名](<相对路径>)`；已知行号用 `[文件名](<相对路径#L24>)` 或 `[文件名](<相对路径#L24-L30>)`。',
         '- 路径优先使用相对当前工作目录；绝对路径按当前沙箱权限处理。文件不存在或只是计划创建的路径不要写成链接。',
-        '- 创建或修改文件后，在最终回答中列出主要输出并说明验证结果。',
+        '- 最终回答先给结论，再补充必要证据；不要逐文件复述实现细节或列出全部改动，除非用户明确要求。',
+        '- 只把实际验证过的结果说成已验证；未验证、未完成或存在风险的事项要明确标注。',
       ].join('\n'),
     },
   ]

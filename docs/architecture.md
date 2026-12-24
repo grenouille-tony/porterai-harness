@@ -109,12 +109,15 @@ CLI / Web 收到 TurnResult
 
 ### 运行时上下文
 
-动态信息不是系统提示词（系统提示词要稳定以命中前缀缓存），而是追加的 `user/message`，分两类：
+动态信息不是系统提示词（系统提示词要稳定以命中前缀缓存），而是追加的 `user/message`：
 
 - `runtime-context`：工作目录、沙箱/审批模式、模型、平台等运行事实，只在内容变化时追加新快照；
+- `instructions-context`：`PORTERAI.md` / `AGENTS.md` 等项目说明，只在内容变化时追加新快照；
+- `skills-context`：可用技能目录，只在内容变化时追加新快照；
 - `time-context`：时间采样，首次注入，之后距离上次注入超过默认 10 分钟才追加，不每步写历史。
 
-两者都只追加、不改写旧消息，保证模型请求的前缀缓存稳定；旧快照由上下文压缩裁剪。
+这些快照都只追加、不改写旧消息，保证模型请求的前缀缓存稳定；压缩遮蔽后，
+`runtime-context` / `instructions-context` / `skills-context` 会在下一次请求前重新注入。
 
 ## 持久化
 

@@ -113,10 +113,11 @@ porterai project s-...    # 与 Web 相同的视图模型
 porterai prompt
 ```
 
-打印分段系统提示词（identity / instructions / skills / policy / scope / file-references 以及按需出现的
+打印分段系统提示词（identity / file-references 以及按需出现的
 `tool:read` / `tool:write` / `tool:edit` / `tool:shell` / `tool:web_search` / `tool:web_fetch` / `tool:background` /
 `tool:subagent` / `tool:workflow` 等工具 section）及字符数。
-用于确认 `PORTERAI.md`、技能摘要和当前工具对应的指导是否按预期进入。
+项目说明（`PORTERAI.md` / `AGENTS.md`）和技能目录现在作为 user-role 上下文消息注入，不在系统
+提示词里；可在会话轨迹页查看。此命令用于确认当前工具对应的指导是否按预期进入。
 
 ### `capabilities`
 

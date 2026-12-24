@@ -15,7 +15,12 @@
   流式显示并写入 `assistant/message.reasoning` 供回放/审计。
 - 系统提示词：增加按可见工具动态注入的 `tool:fs`、`tool:shell`、`tool:web`、`tool:background`、
   `tool:subagent`、`tool:workflow` 指导段落（文件工具选择、命令失败/超时、网页不可信内容与引用、
-  后台任务收集、子代理/工作流协作），并保留原有精简 `policy` 与稳定环境段。
+  后台任务收集、子代理/工作流协作）；移除硬编码的 `policy`/`scope` 与身份能力/验证说明，
+  只保留最小 identity，具体规则全部由可见工具和扩展贡献；最终回答要求改为简洁的结果/验证导向，
+  不再要求逐文件列出主要输出。
+- 上下文迁移：项目说明（`PORTERAI.md` / `AGENTS.md`）和技能目录改为 `instructions-context` /
+  `skills-context` 用户上下文快照，不再进入系统提示词；内容变化时追加更新，压缩遮蔽后会在
+  下一次请求前重新注入；系统提示词不再因工作区说明或技能变化而失效。
 - 轨迹视图：新增只读 `projectTrajectory` 与 `/api/sessions/:id/trajectory`，Web UI 增加「对话 / 轨迹」
   页签、系统提示词/工具定义快照、更新差异面板、上下文 current/replaced 状态、思考与工具时间线。
   `system/message` 记录 sections 快照；系统提示词变化改为 `replace` 旧节点，`request/header` 记录

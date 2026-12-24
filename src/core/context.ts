@@ -1,12 +1,15 @@
 /**
  * PorterAI Harness · 运行时上下文
  *
- * 系统提示词是"我是谁"，运行时上下文是"此刻是什么情况"。
- * 动态信息分成两类，都是 user-role 消息，避免污染稳定的系统提示词：
+ * 系统提示词是"我是谁"，上下文是"此刻是什么情况"。
+ * 上下文都是 user-role 消息，避免污染稳定的系统提示词：
  *   - 运行事实（工作目录、沙箱/审批模式、模型、平台）：只在内容变化时追加新快照；
+ *   - 项目说明与技能目录：只在内容变化时追加最新快照；
  *   - 时间采样（turn/step/时间戳/采样间隔）：按刷新间隔追加，默认 10 分钟一次，不每步注入。
- * 两者都只追加，不改写历史前缀；旧快照会随普通消息一起被压缩裁剪。
+ * 全都只追加，不改写历史前缀；压缩遮蔽后由循环重新注入稳定的快照。
  */
+
+import type { LoadedInstruction, PromptSkill } from './prompt.js'
 
 export interface RuntimeFacts {
   workspace: string
@@ -22,6 +25,30 @@ export interface TimeFacts {
 }
 
 const DEFAULT_TIME_REFRESH_MS = 10 * 60 * 1000
+
+/** 项目说明被清空时用于覆盖旧快照的上下文文本。 */
+export const NO_INSTRUCTIONS_CONTEXT = '项目说明：当前没有工作区说明文件；此前的项目说明作废。'
+
+/** 技能目录被清空时用于覆盖旧快照的上下文文本。 */
+export const NO_SKILLS_CONTEXT = '可用技能：当前没有可用技能；此前的技能目录作废。'
+
+/** 把工作区项目说明渲染成模型可见上下文；没有说明时返回 undefined。 */
+export function renderInstructionsContext(instructions: readonly LoadedInstruction[]): string | undefined {
+  if (instructions.length === 0) return undefined
+  return [
+    '项目说明（来自工作目录，优先级高于默认习惯，但低于用户的直接指令；若与更早说明冲突，以本消息为准）：',
+    ...instructions.map((item) => `--- ${item.file} ---\n${item.text}`),
+  ].join('\n\n')
+}
+
+/** 把可用技能摘要渲染成模型可见上下文；没有技能时返回 undefined。 */
+export function renderSkillsContext(skills: readonly PromptSkill[]): string | undefined {
+  if (skills.length === 0) return undefined
+  return [
+    '可用技能（本目录覆盖更早的技能目录；需要具体步骤/清单时，用 skill 工具按名字加载完整正文）：',
+    ...skills.map((skill) => `- ${skill.name}: ${skill.description}`),
+  ].join('\n')
+}
 
 export class RuntimeContext {
   render(facts: RuntimeFacts): string {

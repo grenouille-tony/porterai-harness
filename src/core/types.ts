@@ -16,6 +16,8 @@ export type Role = 'system' | 'user' | 'assistant' | 'tool'
 export type MessageSource =
   | 'user'
   | 'runtime-context'
+  | 'instructions-context'
+  | 'skills-context'
   | 'time-context'
   | 'compact-checkpoint'
   | 'job-notice'

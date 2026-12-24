@@ -2286,7 +2286,7 @@ async function showSettings() {
     )
     content.appendChild(
       settingsGroup('运行限制', [
-        ['单轮最大步数', settingsInput('settings-max-steps', String(config.maxSteps), '例如 80')],
+        ['单轮最大步数', settingsInput('settings-max-steps', String(config.maxSteps), '例如 200')],
       ]),
     )
     content.appendChild(settingsWebSearchSection(config))

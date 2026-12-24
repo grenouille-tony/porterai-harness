@@ -19,7 +19,7 @@ test('配置：默认值安全（workspace-write / 本地 server / deepseek）',
     assert.equal(loaded.config.approval, 'auto')
     assert.equal(loaded.config.server.host, '127.0.0.1')
     assert.equal(loaded.config.compaction.enabled, true)
-    assert.equal(loaded.config.maxSteps, 80)
+    assert.equal(loaded.config.maxSteps, 200)
     assert.equal(loaded.config.compaction.pruneToolResults, true)
     assert.equal(loaded.config.web.search.enabled, true)
     assert.equal(loaded.config.web.search.baseUrl, 'https://api.deepseek.com/v1/tools')

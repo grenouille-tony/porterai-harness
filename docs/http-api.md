@@ -113,7 +113,7 @@ Invoke-RestMethod -Method Post http://127.0.0.1:5678/api/settings `
     "workspace":"D:\\my-project",
     "sandbox":"workspace-write",
     "approval":"auto",
-    "maxSteps":80,
+    "maxSteps":200,
     "webSearch":{
       "enabled":true,
       "provider":"tavily",

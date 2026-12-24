@@ -219,7 +219,7 @@ const DEFAULTS = {
   approval: 'auto' as ApprovalMode,
   approvalTimeoutMs: 300_000,
   questionTimeoutMs: 600_000,
-  maxSteps: 80,
+  maxSteps: 200,
   maxParallelToolCalls: 4,
   toolTimeoutMs: 120_000,
   spillMaxChars: 12_000,

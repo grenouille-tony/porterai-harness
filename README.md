@@ -270,7 +270,7 @@ porterai auth <set|status|clear>
   "model": "deepseek-chat",
   "sandbox": "workspace-write",
   "approval": "auto",
-  "maxSteps": 80,
+  "maxSteps": 200,
   "compaction": {
     "enabled": true,
     "maxContextTokens": 60000,

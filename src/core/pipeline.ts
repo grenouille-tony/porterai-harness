@@ -118,7 +118,12 @@ export class ToolPipeline {
     const { call } = input
     const tool = input.tools.find((candidate) => candidate.name === call.name)
     if (tool === undefined) {
-      return failure(TOOL_ERRORS.UNKNOWN_TOOL, `未知工具: ${call.name}`, 'ToolNotFoundError')
+      const suggestion = suggestToolName(call.name, input.tools)
+      return failure(
+        TOOL_ERRORS.UNKNOWN_TOOL,
+        `未知工具: ${call.name}。当前没有这个工具${suggestion === undefined ? '' : `；最接近的可用工具是 ${suggestion}。请改用 ${suggestion}`}。`,
+        'ToolNotFoundError',
+      )
     }
 
     const exec: ToolExecution = {
@@ -309,4 +314,52 @@ export class ToolPipeline {
 
 function failure(code: string, message: string, name: string): ToolOutcome {
   return { content: message, isError: true, error: { name, code } }
+}
+
+const TOOL_NAME_ALIASES: Record<string, string> = {
+  run_command: 'run_cmd',
+  execute_command: 'run_cmd',
+  shell: 'run_cmd',
+  bash: 'run_cmd',
+  pwsh: 'run_cmd',
+  powershell: 'run_cmd',
+  cmd: 'run_cmd',
+}
+
+function normalizedToolName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function editDistance(left: string, right: string): number {
+  const previous = Array.from({ length: right.length + 1 }, (_, index) => index)
+  for (let i = 1; i <= left.length; i += 1) {
+    let diagonal = previous[0] ?? 0
+    previous[0] = i
+    for (let j = 1; j <= right.length; j += 1) {
+      const saved = previous[j] ?? 0
+      previous[j] = Math.min(
+        (previous[j] ?? 0) + 1,
+        (previous[j - 1] ?? 0) + 1,
+        diagonal + (left[i - 1] === right[j - 1] ? 0 : 1),
+      )
+      diagonal = saved
+    }
+  }
+  return previous[right.length] ?? Math.max(left.length, right.length)
+}
+
+function suggestToolName(name: string, tools: readonly ToolDefinition[]): string | undefined {
+  const available = tools.map((tool) => tool.name)
+  const alias = TOOL_NAME_ALIASES[name.toLowerCase()]
+  if (alias !== undefined && available.includes(alias)) return alias
+  const target = normalizedToolName(name)
+  let best: { name: string; distance: number } | undefined
+  for (const candidate of available) {
+    const normalized = normalizedToolName(candidate)
+    const distance = normalized === target ? 0 : editDistance(target, normalized)
+    if (best === undefined || distance < best.distance) best = { name: candidate, distance }
+  }
+  if (best === undefined) return undefined
+  const limit = Math.max(2, Math.floor(Math.max(target.length, normalizedToolName(best.name).length) * 0.45))
+  return best.distance <= limit ? best.name : undefined
 }

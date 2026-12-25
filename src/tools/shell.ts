@@ -193,6 +193,7 @@ export const runCmdTool: ToolDefinition = {
       if (!ctx.tools.includes('run_cmd')) return ''
       const lines = [
         '命令执行：',
+        '- 执行 shell 命令使用 `run_cmd`。',
         '- 先读退出码和输出：退出码非零就是失败，不要当成成功；从 stderr/输出定位原因，修正命令或代码，不要原样重复同一个失败调用。',
         '- 超时（TOOL_TIMEOUT）时先缩小范围、拆分命令或减少工作量；确实需要更长时间时再合理提高 timeout_ms，不要机械重试。',
       ]

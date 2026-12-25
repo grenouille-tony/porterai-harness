@@ -90,6 +90,8 @@
 - LLM 传输恢复：把 `terminated` / premature close 等流式中断识别为传输错误；Web 在已有部分
   reasoning/文本输出时通过 `stream-reset` 清空瞬态内容并重试，避免 `emittedAny` 阻止恢复自动重试；
   错误消息区分“流式响应中断”和普通连接失败。
+- 工具调用卫生：未知工具错误会给出最接近的可用工具建议（例如 `run_command → run_cmd`）；
+  shell 提示明确要求使用 `run_cmd`；同一工具/参数连续重复 3/5/8 次时注入模型可见的重复调用提醒。
 
 ### Fixed
 

@@ -132,6 +132,9 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
   }))
   const limit = options.maxParallelToolCalls ?? 4
   const usage: TokenUsage = { input: 0, output: 0, estimated: false }
+  const repeatThresholds = new Set([3, 5, 8])
+  let repeatKey: string | undefined
+  let repeatCount = 0
   /** 用函数读取，避免 TS 对 `options.signal?.aborted` 做跨 await 的窄化。 */
   const aborted = (): boolean => options.signal?.aborted === true
   const runtimeContextText = options.runtime.render({
@@ -370,6 +373,7 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         })
       })
 
+      const repeatReminders: string[] = []
       for (const [index, call] of response.toolCalls.entries()) {
         const outcome = outcomes[index]
         if (outcome === undefined) continue
@@ -388,6 +392,19 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
           ...(outcome.error === undefined ? {} : { error: outcome.error }),
         })
         hooks.onToolResult?.(call, outcome, turn, step)
+        const key = `${call.name}\u0000${canonicalJson(call.args)}`
+        if (key === repeatKey) repeatCount += 1
+        else {
+          repeatKey = key
+          repeatCount = 1
+        }
+        if (repeatThresholds.has(repeatCount)) {
+          repeatReminders.push(repeatToolReminder(call.name, repeatCount, outcome, call.args))
+        }
+      }
+
+      for (const reminder of repeatReminders) {
+        record('user/message', { text: reminder, source: 'repeat-tool-reminder' })
       }
 
       // ⑧ 计划变化 → 一条 log-only 事件（UI 显示进度，审计可对照）。
@@ -440,6 +457,35 @@ function requestIdentity(model: string): { provider: string; model: string } {
   const separator = model.indexOf(':')
   if (separator <= 0) return { provider: '', model }
   return { provider: model.slice(0, separator), model: model.slice(separator + 1) }
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'undefined'
+}
+
+function repeatToolReminder(
+  name: string,
+  count: number,
+  outcome: ToolOutcome,
+  args: Record<string, unknown>,
+): string {
+  const result = outcome.error?.code ?? (outcome.isError ? 'tool failure' : 'tool result')
+  const resultText = outcome.content.replace(/\s+/g, ' ').trim()
+  const detail = outcome.isError && resultText !== ''
+    ? `${result}：${resultText.length > 180 ? `${resultText.slice(0, 180)}…` : resultText}`
+    : result
+  const argsPreview = JSON.stringify(args)
+  const preview = argsPreview.length > 240 ? `${argsPreview.slice(0, 240)}…` : argsPreview
+  return (
+    `[重复调用提醒] 已连续第 ${count} 次以相同参数调用 ${name}（上次结果：${detail}）。` +
+    '请先检查上一次结果；如果工具名不存在、参数/权限错误或没有进展，不要继续原样重复，' +
+    `改用正确的工具名、调整参数或直接说明阻塞。参数：${preview}`
+  )
 }
 
 function lastRequestHeaderEvent(session: SessionLog): Extract<SessionEvent, { type: 'request/header' }> | undefined {

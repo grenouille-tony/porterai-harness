@@ -128,7 +128,7 @@ test('提示词：文件工具各自拥有 guidance，不依赖不可见工具',
 
 test('提示词：shell 指导覆盖退出码、超时和截断，不依赖不可见工具', () => {
   const shellOnly = sectionText('tool:shell', ['run_cmd'])
-  for (const expected of ['退出码非零', 'TOOL_TIMEOUT', 'timeout_ms', '截断']) {
+  for (const expected of ['run_cmd', '退出码非零', 'TOOL_TIMEOUT', 'timeout_ms', '截断']) {
     assert.ok(shellOnly.includes(expected), `shell 指导缺少 ${expected}`)
   }
   assert.equal(shellOnly.includes('bg_task'), false)

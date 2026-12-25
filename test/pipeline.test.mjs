@@ -45,6 +45,20 @@ test('pipeline：未知工具返回 UNKNOWN_TOOL', async () => {
   assert.equal(outcome.error.code, TOOL_ERRORS.UNKNOWN_TOOL)
 })
 
+test('pipeline：未知命令工具名会提示 run_cmd', async () => {
+  const outcome = await execute(makePipeline(), {
+    name: 'run_command',
+    args: { command: 'echo hi' },
+    tools: [
+      { name: 'run_cmd', description: 'run', parameters: {}, execute: async () => 'ok' },
+      echoTool,
+    ],
+  })
+  assert.equal(outcome.error.code, TOOL_ERRORS.UNKNOWN_TOOL)
+  assert.match(outcome.content, /run_cmd/)
+  assert.match(outcome.content, /最接近的可用工具/)
+})
+
 test('pipeline：参数校验在策略与执行之前', async () => {
   let called = false
   const outcome = await execute(makePipeline(), {

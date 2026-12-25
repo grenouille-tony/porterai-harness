@@ -22,6 +22,7 @@ export type MessageSource =
   | 'compact-checkpoint'
   | 'job-notice'
   | 'goal-round'
+  | 'repeat-tool-reminder'
   | 'finalization'
   | 'system'
 

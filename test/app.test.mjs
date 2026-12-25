@@ -194,6 +194,41 @@ test('app：mock 适配器无需 API key，且明确标注离线', async () => {
   }
 })
 
+test('app：连续未知工具会注入重复调用提醒', async () => {
+  const script = [
+    { text: '', toolCalls: [{ id: 'u1', name: 'run_command', args: { command: 'Get-ChildItem' } }] },
+    { text: '', toolCalls: [{ id: 'u2', name: 'run_command', args: { command: 'Get-ChildItem' } }] },
+    { text: '', toolCalls: [{ id: 'u3', name: 'run_command', args: { command: 'Get-ChildItem' } }] },
+    { text: '无法调用该工具，改为使用 run_cmd。', toolCalls: [] },
+  ]
+  const { config, cleanup } = makeConfig()
+  const app = await PorterAI.create(config, {
+    adapterFactory: () => createScriptedAdapter(script),
+    skipMcp: true,
+  })
+  try {
+    const runtime = await app.createSession()
+    try {
+      const result = await runtime.run('检查工作区')
+      assert.equal(result.ended.kind, 'completed')
+      assert.equal(result.steps, 4)
+      const reminders = runtime.session.events.filter(
+        (event) => event.type === 'user/message' && event.data.source === 'repeat-tool-reminder',
+      )
+      assert.equal(reminders.length, 1)
+      assert.match(reminders[0].data.text, /run_command/)
+      assert.match(reminders[0].data.text, /run_cmd/)
+      const results = runtime.session.events.filter((event) => event.type === 'tool/result')
+      assert.match(results[0].data.content, /run_cmd/)
+    } finally {
+      await runtime.close()
+    }
+  } finally {
+    await app.close()
+    cleanup()
+  }
+})
+
 test('app：关闭 web.search.enabled 后不注册 web_search', async () => {
   const { config, cleanup } = makeConfig()
   const previousKey = process.env.PORTERAI_TEST_SEARCH_KEY

@@ -900,6 +900,7 @@ function contextLabel(source) {
     case 'skills-context': return '技能目录'
     case 'job-notice': return '后台任务通知'
     case 'goal-round': return '目标轮次'
+    case 'repeat-tool-reminder': return '重复调用提醒'
     case 'compaction-error': return '压缩错误'
     default: return source
   }
@@ -2958,6 +2959,8 @@ function labelForSource(source) {
       return '技能'
     case 'finalization':
       return '步数收尾'
+    case 'repeat-tool-reminder':
+      return '重复调用提醒'
     default:
       return source
   }

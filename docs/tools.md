@@ -19,6 +19,7 @@
 | `FS_STALE_VERSION` | 读之后文件又变了 |
 | `ENOENT` / `EISDIR` / `BINARY_FILE` | 文件不存在/是目录/二进制 |
 | `EDIT_NOT_FOUND` / `EDIT_NOT_UNIQUE` / `EDIT_OVERLAP` | 精确替换找不到/不唯一/多个修改重叠 |
+| `PATCH_SYNTAX` / `PATCH_MISMATCH` / `PATCH_SAME_TARGET` / `PATCH_SYMLINK_SOURCE` | 补丁语法/上下文不匹配/移动到自身/对符号链接做删除或移动 |
 | `DENIED_BY_POLICY` / `PROTECTED_PATH` | 策略或受保护目录拒绝 |
 | `APPROVAL_REQUIRED` / `APPROVAL_UNAVAILABLE` / `APPROVAL_REJECTED` | 审批相关 |
 | `QUESTION_UNAVAILABLE` / `QUESTION_TIMEOUT` / `QUESTION_CANCELLED` / `DELEGATED_CALLER` | 向用户提问相关 |
@@ -73,6 +74,25 @@
 - 单个替换默认必须唯一；不唯一用 `replace_all` 或提供更长片段；多个替换之间不能重叠；
 - 多个 `edits` 都基于原始文件匹配，任一失败不会写入文件；
 - 改前必须读过，且文件不能已变化。
+
+### `apply_patch`
+
+```json
+{
+  "input": "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-old\n+new\n*** Add File: notes.md\n+hello\n*** Delete File: src/dead.ts\n*** End Patch"
+}
+```
+
+- 用一份补丁批量**新增 / 更新 / 删除 / 移动** UTF-8 文本文件；跨文件或多个分离区域优先用它，
+  不要多次调用 `edit_file`；
+- 格式：`*** Begin Patch` 开始、`*** End Patch` 结束；`*** Add File: 路径` 后接 `+` 行；
+  `*** Update File: 路径` 可跟 `*** Move to: 新路径`，用 `@@` 或 `@@ 上下文` 分块，
+  行首空格=上下文、`+`=新增、`-`=删除，`*** End of File` 锚定文件末尾；`*** Delete File: 路径` 删除；
+- 修改、删除、移动已有文件前必须先 `read_file`（否则 `FS_NOT_OBSERVED` / `FS_STALE_VERSION`）；
+  新建不存在的文件可以直接 `Add File`；覆盖已有文件前仍需读过；
+- 整份补丁先做只读预检（语法、观测门禁、路径、hunk 匹配）；任一操作失败则**不改任何文件**；
+- 预检通过后按顺序应用，遇错立即停止、**不回滚**；重试前请重新 `read_file` 受影响的文件；
+- 保留原文件 CRLF/LF 风格；删除/移动符号链接源会拒绝（`PATCH_SYMLINK_SOURCE`）。
 
 ### `list_dir`
 

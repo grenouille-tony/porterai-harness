@@ -132,11 +132,17 @@ export class PorterAI {
       secretPolicy(),
       async (exec, next) => {
         // 非 git 工作区靠文件工具修改前后的内容捕获本轮改动；必须在审批前执行，
-        // 这样批准后真正落盘时已经有基线。
-        if (exec.tool.name === 'write_file' || exec.tool.name === 'edit_file') {
-          const target = exec.args.path
-          if (typeof target === 'string' && target !== '') {
-            this.workspaceChanges.captureBefore(exec.sessionId, exec.turn, resolve(exec.cwd, target))
+        // 这样批准后真正落盘时已经有基线。apply_patch 会涉及多个路径（含 Move to 目标），
+        // 统一从工具的 paths() 取，避免只捕获单个 path 参数。
+        if (
+          exec.tool.name === 'write_file' ||
+          exec.tool.name === 'edit_file' ||
+          exec.tool.name === 'apply_patch'
+        ) {
+          for (const target of exec.tool.paths?.(exec.args) ?? []) {
+            if (typeof target === 'string' && target !== '') {
+              this.workspaceChanges.captureBefore(exec.sessionId, exec.turn, resolve(exec.cwd, target))
+            }
           }
         }
         return await next()

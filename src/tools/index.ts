@@ -17,6 +17,13 @@ import { createAskUserQuestionTool } from './ask-user.js'
 
 export * from './types.js'
 export { fsTools, readFileTool, writeFileTool, editFileTool, listDirTool, globTool, grepTool } from './fs.js'
+export {
+  applyPatchTool,
+  parsePatch,
+  applyHunks,
+  patchAffectedPaths,
+  PatchParseError,
+} from './apply-patch.js'
 export { runCmdTool, runShell, resolveShell } from './shell.js'
 export { webFetchTool, htmlToText, isPrivateAddress } from './web.js'
 export { webSearchTool } from './web-search.js'

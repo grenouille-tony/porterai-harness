@@ -42,11 +42,14 @@ test('投影：消息 / 工具卡片 / 通知 / 压缩 / 状态 / 用量', () =>
   session.append('step/end', { turn: 1, step: 1 })
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 
-  const view = project(session, { createdAt: 1000, cwd: '/w', model: 'test' })
+  const view = project(session, { createdAt: 1000, cwd: '/w', model: 'test', contextWindowTokens: 1000 })
   assert.equal(view.status.state, 'ended')
   assert.equal(view.status.endedWith, 'completed')
   assert.equal(view.todos.length, 1)
   assert.equal(view.usage.input, 100)
+  assert.equal(view.context.usedTokens, 100)
+  assert.equal(view.context.maxTokens, 1000)
+  assert.equal(view.context.percent, 10)
 
   const kinds = view.items.map((item) => item.kind)
   assert.ok(kinds.includes('message'))

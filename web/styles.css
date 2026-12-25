@@ -438,6 +438,18 @@ a:focus-visible {
   background: var(--danger-soft);
 }
 
+.chip.warn {
+  color: var(--warning);
+  border-color: rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.chip.danger {
+  color: var(--danger);
+  border-color: rgba(248, 113, 113, 0.35);
+  background: var(--danger-soft);
+}
+
 .usage {
   font-family: var(--mono);
   font-size: 11px;
@@ -2831,4 +2843,63 @@ details.request-message[open] > .request-message-summary::before {
 
 .message-images .tool-image {
   max-height: 240px;
+}
+
+.tool-image-button {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+
+.tool-image-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.image-dialog {
+  width: auto;
+  max-width: min(96vw, 1440px);
+  max-height: 96vh;
+  overflow: hidden;
+}
+
+.image-dialog-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #000;
+}
+
+.image-dialog-body img {
+  display: block;
+  max-width: 94vw;
+  max-height: 82vh;
+  object-fit: contain;
+  background: #000;
+}
+
+.image-dialog-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.image-dialog-meta {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: center;
+  overflow-wrap: anywhere;
 }

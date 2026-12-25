@@ -10,6 +10,7 @@
 
 import type { TodoItem } from './events.js'
 import type { SessionLog } from './session.js'
+import { estimateMessagesTokens } from './tokens.js'
 import type { ImagePart, TokenUsage, WorkspaceChangedFile } from './types.js'
 
 export type ViewItem =
@@ -69,6 +70,16 @@ export interface ViewStatus {
   error?: string
 }
 
+export interface ContextUsage {
+  /** 最近一次模型请求的输入 token（没有 usage 时按当前消息估算） */
+  usedTokens: number
+  /** 上下文窗口预算（与压缩使用的 maxTokens 一致） */
+  maxTokens: number
+  /** 已用百分比（0–100） */
+  percent: number
+  estimated?: boolean
+}
+
 export interface ViewModel {
   session: {
     id: string
@@ -89,6 +100,7 @@ export interface ViewModel {
     toolErrors: number
   }
   usage: TokenUsage
+  context: ContextUsage
   todos: TodoItem[]
 }
 
@@ -96,6 +108,8 @@ export interface ProjectMeta {
   createdAt?: number
   cwd?: string
   model?: string
+  /** 上下文窗口预算；Web 服务用配置的 compaction.contextWindowTokens / maxContextTokens */
+  contextWindowTokens?: number
 }
 
 const RESULT_PREVIEW_LIMIT = 50_000
@@ -282,7 +296,33 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
       toolErrors: stats.toolErrors,
     },
     usage: stats.usage,
+    context: contextUsage(session, meta.contextWindowTokens ?? 0),
     todos: session.todos(),
+  }
+}
+
+function contextUsage(session: SessionLog, maxTokens: number): ContextUsage {
+  let usedTokens: number | undefined
+  let estimated = false
+  for (let index = session.events.length - 1; index >= 0; index -= 1) {
+    const event = session.events[index]
+    if (event?.type === 'assistant/message' && event.data.usage !== undefined) {
+      usedTokens = event.data.usage.input
+      estimated = event.data.usage.estimated === true
+      break
+    }
+  }
+  if (usedTokens === undefined) {
+    usedTokens = estimateMessagesTokens(session.deriveMessages())
+    estimated = true
+  }
+  const budget = maxTokens > 0 ? maxTokens : 0
+  const percent = budget > 0 ? Math.min(100, (usedTokens / budget) * 100) : 0
+  return {
+    usedTokens,
+    maxTokens: budget,
+    percent,
+    ...(estimated ? { estimated: true } : {}),
   }
 }
 

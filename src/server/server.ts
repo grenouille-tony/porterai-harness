@@ -56,6 +56,8 @@ export interface ServerHandle {
   url: string
   host: string
   port: number
+  /** 当前是否有浏览器页面在线（SSE 连接或最近心跳） */
+  hasActiveClients(): boolean
   close(): Promise<void>
 }
 
@@ -112,6 +114,17 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
   const startedAt = Date.now()
   const clients = new Set<Client>()
   const sessions = new Map<string, ManagedSession>()
+  const presence = new Map<string, number>()
+  const PRESENCE_TTL_MS = 20_000
+  const prunePresence = (now: number): void => {
+    for (const [clientId, seenAt] of presence) {
+      if (now - seenAt > PRESENCE_TTL_MS) presence.delete(clientId)
+    }
+  }
+  const activeClientCount = (): number => {
+    prunePresence(Date.now())
+    return clients.size + presence.size
+  }
   let activeRuns = 0
   let switching = false
 
@@ -210,6 +223,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
       createdAt: runtime.file.header.createdAt,
       cwd: runtime.file.header.cwd,
       model: app.config.model,
+      contextWindowTokens: app.config.compaction.contextWindowTokens ?? app.config.compaction.maxContextTokens,
     })
   }
 
@@ -460,6 +474,15 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
           host,
           port,
         })
+        return
+      }
+      if (req.method === 'POST' && url.pathname === '/api/presence') {
+        const body = await readJson<{ clientId?: string; leave?: boolean }>(req)
+        const clientId = typeof body.clientId === 'string' ? body.clientId.trim().slice(0, 128) : ''
+        if (clientId === '') throw new HttpError(400, 'clientId 不能为空')
+        if (body.leave === true) presence.delete(clientId)
+        else presence.set(clientId, Date.now())
+        sendJson(res, 200, { ok: true, clients: activeClientCount() })
         return
       }
       if (req.method === 'GET' && url.pathname === '/api/config') {
@@ -730,9 +753,11 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
     url,
     host,
     port: actualPort,
+    hasActiveClients: () => activeClientCount() > 0,
     close: async () => {
       for (const client of clients) client.res.end()
       clients.clear()
+      presence.clear()
       for (const managed of sessions.values()) {
         if (managed.timer !== undefined) clearTimeout(managed.timer)
         await managed.runtime.close()

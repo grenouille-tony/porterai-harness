@@ -57,6 +57,7 @@
           <div class="topbar-right">
             <span class="chip subtle" id="model-chip"></span>
             <span class="chip subtle" id="sandbox-chip"></span>
+            <span class="chip subtle" id="context-chip" title="上下文已用比例"></span>
             <span class="usage" id="usage"></span>
             <button class="icon-button" id="theme-toggle" type="button" title="主题：深色" aria-label="切换主题">☾</button>
             <button class="icon-button" id="settings-btn" type="button" title="运行设置" aria-label="运行设置">⚙</button>
@@ -231,6 +232,14 @@
         <div class="dialog-actions">
           <button class="ghost" id="file-dialog-close" type="button">关闭</button>
         </div>
+      </div>
+    </dialog>
+
+    <dialog class="dialog image-dialog" id="image-dialog">
+      <div class="image-dialog-body">
+        <button class="icon-button image-dialog-close" id="image-dialog-close" type="button" aria-label="关闭图片预览">×</button>
+        <img id="image-dialog-img" alt="图片预览">
+        <div class="image-dialog-meta" id="image-dialog-meta"></div>
       </div>
     </dialog>
 

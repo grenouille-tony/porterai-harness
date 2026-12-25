@@ -379,3 +379,40 @@ test('server：空闲释放后可以重新打开同一会话（文件锁已释�
     cleanup()
   }
 })
+
+test('server：浏览器在线检测（presence）与图片预览/上下文 UI 元素', async () => {
+  const { config, cleanup } = makeConfig()
+  config.server = { host: '127.0.0.1', port: 0 }
+  const app = await PorterAI.create(config, { adapterFactory: () => createMockAdapter(), skipMcp: true })
+  const server = await startServer(app, { port: 0, idleReleaseMs: 0 })
+  const base = `http://127.0.0.1:${server.port}`
+  try {
+    assert.equal(server.hasActiveClients(), false)
+    const announce = await fetch(`${base}/api/presence`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientId: 'tab-1' }),
+    })
+    assert.equal(announce.status, 200)
+    assert.equal((await announce.json()).clients, 1)
+    assert.equal(server.hasActiveClients(), true)
+    const leave = await fetch(`${base}/api/presence`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clientId: 'tab-1', leave: true }),
+    })
+    assert.equal(leave.status, 200)
+    assert.equal(server.hasActiveClients(), false)
+
+    const html = await (await fetch(`${base}/`)).text()
+    assert.match(html, /id="image-dialog"/)
+    assert.match(html, /id="context-chip"/)
+    const js = await (await fetch(`${base}/assets/app.js`)).text()
+    assert.match(js, /openImagePreview/)
+    assert.match(js, /startPresenceHeartbeat/)
+  } finally {
+    await server.close()
+    await app.close()
+    cleanup()
+  }
+})

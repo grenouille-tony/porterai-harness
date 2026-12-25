@@ -120,6 +120,9 @@ const TRAJECTORY_LOAD_TOP_PX = 80
 const MAX_ATTACHMENTS = 4
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const CHANGES_PREVIEW_LIMIT = 3
+const PRESENCE_CLIENT_ID = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+  ? crypto.randomUUID()
+  : `client-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
 /* ───────────────────────────── 启动 ───────────────────────────── */
 
@@ -127,6 +130,7 @@ boot()
 
 async function boot() {
   captureToken()
+  startPresenceHeartbeat()
   initTheme()
   bindEvents()
   await Promise.all([loadConfig(), loadSessions()])
@@ -229,6 +233,7 @@ function bindEvents() {
   el('request-close').addEventListener('click', () => el('request-dialog').close())
   el('request-copy').addEventListener('click', () => void copyRequestDialog())
   el('file-dialog-close').addEventListener('click', () => el('file-dialog').close())
+  el('image-dialog-close').addEventListener('click', () => el('image-dialog').close())
   el('changes-close').addEventListener('click', () => el('changes-dialog').close())
   for (const dialog of document.querySelectorAll('dialog:not(#approval-dialog):not(#question-dialog)')) {
     dialog.addEventListener('click', (event) => {
@@ -1402,6 +1407,7 @@ function render(view) {
   el('session-id').textContent = session.id
   el('session-id').title = session.id
   el('usage').textContent = formatUsage(view.usage)
+  renderContext(view.context)
   el('counts').textContent = `${view.counts.nodes} 节点 · ${view.counts.messages} 消息 · ${view.counts.toolCalls} 工具调用`
   el('turn-info').textContent =
     view.status.state === 'running'
@@ -1658,9 +1664,28 @@ function renderToolImages(images) {
     img.alt = typeof image.name === 'string' ? image.name : 'image'
     const mediaType = typeof image.mediaType === 'string' ? image.mediaType : 'image/png'
     img.src = `data:${mediaType};base64,${image.dataBase64}`
-    wrapper.appendChild(img)
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'tool-image-button'
+    button.title = '点击查看大图'
+    const details = []
+    if (typeof image.mediaType === 'string') details.push(image.mediaType)
+    if (typeof image.width === 'number' && typeof image.height === 'number') details.push(`${image.width}×${image.height}`)
+    if (typeof image.bytes === 'number') details.push(formatBytes(image.bytes))
+    button.appendChild(img)
+    button.addEventListener('click', () => openImagePreview(img.src, img.alt, details.join(' · ')))
+    wrapper.appendChild(button)
   }
   return wrapper.childElementCount === 0 ? undefined : wrapper
+}
+
+function openImagePreview(src, name, detail) {
+  const dialog = el('image-dialog')
+  const img = el('image-dialog-img')
+  img.src = src
+  img.alt = name || '图片预览'
+  el('image-dialog-meta').textContent = [name, detail].filter((part) => typeof part === 'string' && part !== '').join(' · ')
+  if (!dialog.open) dialog.showModal()
 }
 
 function renderWebSources(item) {
@@ -1930,6 +1955,7 @@ function renderEmpty() {
   state.running = false
   updateStatusChips()
   renderPlan([])
+  renderContext(undefined)
 }
 
 /* ───────────────────────────── 流式与发送 ───────────────────────────── */
@@ -2871,6 +2897,49 @@ function compactArgs(args) {
 function truncate(text, limit) {
   const value = String(text ?? '')
   return value.length > limit ? `${value.slice(0, limit)}\n…（已截断 ${value.length - limit} 字符）` : value
+}
+
+function renderContext(context) {
+  const chip = el('context-chip')
+  if (context === undefined || context === null || !(Number(context.maxTokens) > 0)) {
+    chip.classList.add('hidden')
+    chip.textContent = ''
+    chip.removeAttribute('title')
+    return
+  }
+  chip.classList.remove('hidden')
+  const percent = Number.isFinite(Number(context.percent)) ? Number(context.percent) : 0
+  const label = percent >= 10 ? `${percent.toFixed(0)}%` : `${percent.toFixed(1)}%`
+  chip.textContent = `上下文 ${label}`
+  chip.title = `上下文已用 ${label}（${formatNumber(context.usedTokens)} / ${formatNumber(context.maxTokens)} tokens${context.estimated === true ? '，估算' : ''}）`
+  chip.classList.toggle('warn', percent >= 80 && percent < 95)
+  chip.classList.toggle('danger', percent >= 95)
+}
+
+function startPresenceHeartbeat() {
+  const send = (leave = false) => {
+    const body = JSON.stringify({ clientId: PRESENCE_CLIENT_ID, ...(leave ? { leave: true } : {}) })
+    void fetch(withToken('/api/presence'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+      keepalive: leave,
+    }).catch(() => {})
+  }
+  send()
+  setInterval(() => send(), 1000)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) send()
+  })
+  window.addEventListener('focus', () => send())
+  window.addEventListener('pagehide', () => {
+    const body = JSON.stringify({ clientId: PRESENCE_CLIENT_ID, leave: true })
+    if (navigator.sendBeacon !== undefined) {
+      navigator.sendBeacon(withToken('/api/presence'), new Blob([body], { type: 'application/json' }))
+    } else {
+      send(true)
+    }
+  })
 }
 
 function formatUsage(usage) {

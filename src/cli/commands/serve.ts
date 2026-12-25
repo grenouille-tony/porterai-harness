@@ -26,6 +26,21 @@ function openBrowser(url: string): void {
   }
 }
 
+const OPEN_REUSE_WAIT_MS = 1600
+
+/** 等服务启动后短时间观察是否已有浏览器页面自动重连（SSE/心跳），避免重复开标签页。 */
+async function waitForExistingPage(
+  server: Awaited<ReturnType<typeof startServer>>,
+  timeoutMs: number,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (server.hasActiveClients()) return true
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return server.hasActiveClients()
+}
+
 export async function commandServe(options: CliOptions): Promise<number> {
   if (options.workspace === undefined && process.env.PORTERAI_WORKSPACE === undefined) {
     const saved = readServerSettings()
@@ -46,8 +61,12 @@ export async function commandServe(options: CliOptions): Promise<number> {
     if (context.config.provider === 'mock') console.log(ui.yellow('  离线模式：不会调用真实模型（--mock）'))
     console.log(ui.dim('\n  按 Ctrl+C 停止。浏览器打开上面的地址即可开始。'))
     if (options.open) {
-      openBrowser(server.url)
-      console.log(ui.dim(`  已尝试打开浏览器：${server.url}`))
+      if (await waitForExistingPage(server, OPEN_REUSE_WAIT_MS)) {
+        console.log(ui.dim('  检测到浏览器已有页面在线，跳过自动打开。'))
+      } else {
+        openBrowser(server.url)
+        console.log(ui.dim(`  已尝试打开浏览器：${server.url}`))
+      }
     }
 
     await new Promise<void>((resolve) => {

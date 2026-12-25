@@ -1534,6 +1534,23 @@ button.ghost:hover {
   background: var(--surface-2);
 }
 
+.changes-toggle {
+  width: 100%;
+  padding: 7px 12px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.changes-toggle:hover {
+  background: var(--surface-2);
+}
+
 .changes-path {
   min-width: 0;
   overflow-wrap: anywhere;

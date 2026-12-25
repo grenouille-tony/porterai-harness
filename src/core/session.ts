@@ -395,7 +395,17 @@ export class SessionLog {
   }
 
   todos(): TodoItem[] {
+    // 计划只属于写入它的那一轮：新一轮没有更新计划时，不把上一轮的旧计划继续挂在 UI 底部。
+    // 兼容没有 turn/start 的旧日志/合成日志：此时退回“最近一次 todo/updated”。
+    let latestTurnStart = -1
     for (let index = this.log.length - 1; index >= 0; index -= 1) {
+      if (this.log[index]?.type === 'turn/start') {
+        latestTurnStart = index
+        break
+      }
+    }
+    const from = latestTurnStart === -1 ? 0 : latestTurnStart
+    for (let index = this.log.length - 1; index >= from; index -= 1) {
       const event = this.log[index]
       if (event?.type === 'todo/updated') return event.data.todos
     }

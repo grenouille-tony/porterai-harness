@@ -119,6 +119,7 @@ const TRAJECTORY_PAGE_SIZE = 50
 const TRAJECTORY_LOAD_TOP_PX = 80
 const MAX_ATTACHMENTS = 4
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const CHANGES_PREVIEW_LIMIT = 3
 
 /* ───────────────────────────── 启动 ───────────────────────────── */
 
@@ -1771,32 +1772,47 @@ function renderChanges(item) {
   header.append(icon, heading)
   const list = document.createElement('div')
   list.className = 'changes-list'
-  item.files.forEach((file, index) => {
-    const row = document.createElement('button')
-    row.type = 'button'
-    row.className = 'changes-row'
-    row.title = '查看本轮开始到结束的版本对比'
-    const path = document.createElement('span')
-    path.className = 'changes-path'
-    path.textContent = file.path
-    const stat = document.createElement('span')
-    stat.className = 'changes-stat'
-    if (file.binary === true) {
-      stat.textContent = '二进制'
-    } else if (typeof file.additions === 'number' || typeof file.deletions === 'number') {
-      stat.textContent = `+${file.additions ?? 0} -${file.deletions ?? 0}`
-      const add = document.createElement('span')
-      add.className = 'changes-add'
-      add.textContent = `+${file.additions ?? 0}`
-      const del = document.createElement('span')
-      del.className = 'changes-del'
-      del.textContent = `-${file.deletions ?? 0}`
-      stat.replaceChildren(add, del)
+  const renderList = (expanded) => {
+    list.replaceChildren()
+    const limit = expanded ? item.files.length : Math.min(item.files.length, CHANGES_PREVIEW_LIMIT)
+    for (let index = 0; index < limit; index += 1) {
+      const file = item.files[index]
+      if (file === undefined) continue
+      const row = document.createElement('button')
+      row.type = 'button'
+      row.className = 'changes-row'
+      row.title = '查看本轮开始到结束的版本对比'
+      const path = document.createElement('span')
+      path.className = 'changes-path'
+      path.textContent = file.path
+      const stat = document.createElement('span')
+      stat.className = 'changes-stat'
+      if (file.binary === true) {
+        stat.textContent = '二进制'
+      } else if (typeof file.additions === 'number' || typeof file.deletions === 'number') {
+        stat.textContent = `+${file.additions ?? 0} -${file.deletions ?? 0}`
+        const add = document.createElement('span')
+        add.className = 'changes-add'
+        add.textContent = `+${file.additions ?? 0}`
+        const del = document.createElement('span')
+        del.className = 'changes-del'
+        del.textContent = `-${file.deletions ?? 0}`
+        stat.replaceChildren(add, del)
+      }
+      row.append(path, stat)
+      row.addEventListener('click', () => void openChangesDiff(item.turn, index, file))
+      list.appendChild(row)
     }
-    row.append(path, stat)
-    row.addEventListener('click', () => void openChangesDiff(item.turn, index, file))
-    list.appendChild(row)
-  })
+    if (item.files.length > CHANGES_PREVIEW_LIMIT) {
+      const toggle = document.createElement('button')
+      toggle.type = 'button'
+      toggle.className = 'changes-toggle'
+      toggle.textContent = expanded ? '收起' : `展开全部 ${item.files.length} 个文件`
+      toggle.addEventListener('click', () => renderList(!expanded))
+      list.appendChild(toggle)
+    }
+  }
+  renderList(false)
   card.append(header, list)
   if (item.truncated === true) {
     const note = document.createElement('div')

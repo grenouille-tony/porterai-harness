@@ -134,6 +134,17 @@ test('会话：title / usage / todos / stats', () => {
   assert.equal(session.stats().messages, 2)
 })
 
+test('会话：计划只属于最近一轮，新的一轮不沿用上一轮旧计划', () => {
+  const session = SessionLog.create('s-todo-turn')
+  session.append('turn/start', { turn: 1 })
+  session.append('todo/updated', { todos: [{ id: '1', content: '旧计划', status: 'completed' }] })
+  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  session.append('turn/start', { turn: 2 })
+  assert.deepEqual(session.todos(), [])
+  session.append('todo/updated', { todos: [{ id: '2', content: '新计划', status: 'in_progress' }] })
+  assert.deepEqual(session.todos().map((todo) => todo.content), ['新计划'])
+})
+
 test('仓库：list 跳过子代理、audit 报告未闭合 turn', () => {
   const root = tempRoot()
   const store = new SessionStore(root, { fsync: false })

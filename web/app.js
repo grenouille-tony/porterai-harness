@@ -98,11 +98,14 @@ const state = {
 }
 
 const THEME_KEY = 'porterai.theme'
-const THEME_ORDER = ['dark', 'light']
-const THEME_META = {
-  dark: { icon: '☾', label: '深色' },
-  light: { icon: '☀', label: '浅色' },
-}
+const THEMES = [
+  { id: 'dark', label: '墨夜', icon: '☾', mode: 'dark', desc: '中性深色 · 蓝色强调', bg: '#0d1117', accent: '#6ea8fe', color: '#0d1117' },
+  { id: 'light', label: '纸白', icon: '☀', mode: 'light', desc: '清爽浅色 · 蓝色强调', bg: '#f6f8fa', accent: '#2563eb', color: '#f6f8fa' },
+  { id: 'forest', label: '深林', icon: '❖', mode: 'dark', desc: '墨绿深色 · 翡翠强调', bg: '#0c1210', accent: '#5fd4a0', color: '#0c1210' },
+  { id: 'sand', label: '暖砂', icon: '◐', mode: 'light', desc: '暖白纸感 · 陶土强调', bg: '#f7f3ec', accent: '#b4532a', color: '#f7f3ec' },
+]
+const THEME_ORDER = THEMES.map((theme) => theme.id)
+const THEME_META = Object.fromEntries(THEMES.map((theme) => [theme.id, theme]))
 
 const el = (id) => document.getElementById(id)
 const transcript = el('transcript')
@@ -207,7 +210,16 @@ function bindEvents() {
   el('caps-btn').addEventListener('click', () => void showCapabilities())
   el('caps-btn-2').addEventListener('click', () => void showCapabilities())
   el('caps-close').addEventListener('click', () => el('caps-dialog').close())
-  el('theme-toggle').addEventListener('click', () => cycleTheme())
+  el('theme-toggle').addEventListener('click', (event) => {
+    event.stopPropagation()
+    const menu = el('theme-menu')
+    toggleThemeMenu(menu.classList.contains('hidden'))
+  })
+  el('theme-menu').addEventListener('click', (event) => event.stopPropagation())
+  document.addEventListener('click', () => {
+    const menu = el('theme-menu')
+    if (menu !== null && !menu.classList.contains('hidden')) toggleThemeMenu(false)
+  })
   el('settings-btn').addEventListener('click', () => void showSettings())
   el('settings-close').addEventListener('click', () => el('settings-dialog').close())
   el('settings-save').addEventListener('click', () => void saveSettings())
@@ -306,6 +318,10 @@ function bindEvents() {
     }
     if (event.key === 'Escape' && state.running) {
       // 不自动取消：误触 Esc 会毁掉正在跑的任务；明确用停止按钮。
+    }
+    if (event.key === 'Escape') {
+      const menu = el('theme-menu')
+      if (menu !== null && !menu.classList.contains('hidden')) toggleThemeMenu(false)
     }
   })
 
@@ -2492,7 +2508,7 @@ function initTheme() {
   let stored = 'dark'
   try {
     const value = localStorage.getItem(THEME_KEY)
-    if (value === 'light' || value === 'dark') stored = value
+    if (value !== null && THEME_META[value] !== undefined) stored = value
   } catch {
     // localStorage 不可用时只影响记忆，不影响本次主题
   }
@@ -2500,7 +2516,8 @@ function initTheme() {
 }
 
 function applyTheme(mode, { persist = true } = {}) {
-  const next = mode === 'light' ? 'light' : 'dark'
+  const info = THEME_META[mode] ?? THEME_META.dark
+  const next = info.id
   state.themeMode = next
   if (persist) {
     try {
@@ -2509,28 +2526,67 @@ function applyTheme(mode, { persist = true } = {}) {
       // 忽略：主题仍会在本次页面生效
     }
   }
-  const dark = next === 'dark'
+  const dark = info.mode === 'dark'
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  document.documentElement.dataset.themeId = next
   document.documentElement.dataset.themeMode = next
 
   const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta !== null) meta.setAttribute('content', dark ? '#0a0c11' : '#f6f7f9')
+  if (meta !== null) meta.setAttribute('content', info.color)
 
   const button = el('theme-toggle')
   if (button !== null) {
-    const info = THEME_META[next]
     button.textContent = info.icon
-    button.title = `主题：${info.label}（点击切换）`
+    button.title = `主题：${info.label}（点击选择）`
     button.setAttribute('aria-label', `主题：${info.label}`)
   }
   const select = el('settings-theme')
   if (select !== null) select.value = next
+  renderThemeMenu()
 }
 
-function cycleTheme() {
-  const index = THEME_ORDER.indexOf(state.themeMode)
-  applyTheme(THEME_ORDER[(index + 1) % THEME_ORDER.length])
-  toast(`主题：${THEME_META[state.themeMode].label}`, 'info')
+function toggleThemeMenu(open) {
+  const menu = el('theme-menu')
+  if (menu === null) return
+  menu.classList.toggle('hidden', !open)
+  el('theme-toggle')?.setAttribute('aria-expanded', String(open))
+}
+
+function renderThemeMenu() {
+  const menu = el('theme-menu')
+  if (menu === null) return
+  menu.replaceChildren()
+  for (const theme of THEMES) {
+    const active = theme.id === state.themeMode
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = `theme-option${active ? ' active' : ''}`
+    button.setAttribute('role', 'menuitemradio')
+    button.setAttribute('aria-checked', String(active))
+    const swatch = document.createElement('span')
+    swatch.className = 'theme-swatch'
+    swatch.style.setProperty('--swatch-bg', theme.bg)
+    swatch.style.setProperty('--swatch-accent', theme.accent)
+    const text = document.createElement('span')
+    text.className = 'theme-option-text'
+    const name = document.createElement('span')
+    name.className = 'theme-option-name'
+    name.textContent = theme.label
+    const desc = document.createElement('span')
+    desc.className = 'theme-option-desc'
+    desc.textContent = theme.desc
+    text.append(name, desc)
+    const check = document.createElement('span')
+    check.className = 'theme-option-check'
+    check.textContent = active ? '✓' : ''
+    button.append(swatch, text, check)
+    button.addEventListener('click', () => {
+      applyTheme(theme.id)
+      toggleThemeMenu(false)
+      toast(`主题：${theme.label}`, 'info')
+    })
+    menu.appendChild(button)
+  }
 }
 
 const PROVIDER_LABELS = {
@@ -2786,13 +2842,10 @@ function settingsThemeSection() {
   const select = document.createElement('select')
   select.id = 'settings-theme'
   select.className = 'settings-select'
-  for (const [value, text] of [
-    ['light', '浅色'],
-    ['dark', '深色'],
-  ]) {
+  for (const theme of THEMES) {
     const option = document.createElement('option')
-    option.value = value
-    option.textContent = text
+    option.value = theme.id
+    option.textContent = theme.label
     select.appendChild(option)
   }
   select.value = state.themeMode

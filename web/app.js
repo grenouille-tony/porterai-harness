@@ -94,6 +94,7 @@ const state = {
   promptDialog: null,
   attachments: [],
   renameSessionId: null,
+  questionNavOpen: false,
 }
 
 const THEME_KEY = 'porterai.theme'
@@ -244,6 +245,19 @@ function bindEvents() {
   })
   el('rename-dialog').addEventListener('close', () => {
     state.renameSessionId = null
+  })
+  el('question-nav-toggle').addEventListener('click', () => {
+    state.questionNavOpen = !state.questionNavOpen
+    syncQuestionNavVisibility()
+    if (state.questionNavOpen) updateQuestionNavActive()
+  })
+  document.addEventListener('click', (event) => {
+    if (!state.questionNavOpen) return
+    const nav = el('question-nav')
+    const toggle = el('question-nav-toggle')
+    if (event.target instanceof Node && (nav.contains(event.target) || toggle.contains(event.target))) return
+    state.questionNavOpen = false
+    syncQuestionNavVisibility()
   })
   el('changes-close').addEventListener('click', () => el('changes-dialog').close())
   for (const dialog of document.querySelectorAll('dialog:not(#approval-dialog):not(#question-dialog)')) {
@@ -431,8 +445,7 @@ function applyTabVisibility() {
   const chat = state.tab === 'chat'
   el('transcript').classList.toggle('hidden', !chat)
   trajectoryView.classList.toggle('hidden', chat)
-  const questionNav = el('question-nav')
-  if (questionNav !== null) questionNav.classList.toggle('hidden', !chat || questionNav.childElementCount === 0)
+  syncQuestionNavVisibility()
   el('tab-chat').classList.toggle('active', chat)
   el('tab-trajectory').classList.toggle('active', !chat)
   el('tab-chat').setAttribute('aria-selected', String(chat))
@@ -3028,11 +3041,9 @@ function renderQuestionNav(items) {
   const nav = el('question-nav')
   nav.replaceChildren()
   const questions = items.filter((item) => item.kind === 'message' && item.role === 'user')
-  if (questions.length === 0 || state.tab !== 'chat') {
-    nav.classList.add('hidden')
-    if (questions.length === 0) return
-  } else {
-    nav.classList.remove('hidden')
+  if (questions.length === 0) {
+    syncQuestionNavVisibility()
+    return
   }
   for (const [index, item] of questions.entries()) {
     const button = document.createElement('button')
@@ -3058,10 +3069,24 @@ function renderQuestionNav(items) {
     button.addEventListener('click', () => {
       const target = itemsEl.querySelector(`[data-seq="${item.seq}"]`)
       if (target !== null) target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      state.questionNavOpen = false
+      syncQuestionNavVisibility()
     })
     nav.appendChild(button)
   }
+  syncQuestionNavVisibility()
   updateQuestionNavActive()
+}
+
+function syncQuestionNavVisibility() {
+  const nav = el('question-nav')
+  const toggle = el('question-nav-toggle')
+  if (nav === null || toggle === null) return
+  const visible = nav.childElementCount > 0 && state.tab === 'chat'
+  toggle.classList.toggle('hidden', !visible)
+  const open = visible && state.questionNavOpen
+  toggle.setAttribute('aria-expanded', String(open))
+  nav.classList.toggle('hidden', !open)
 }
 
 function updateQuestionNavActive() {

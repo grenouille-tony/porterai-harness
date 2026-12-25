@@ -105,7 +105,13 @@ export function createOpenAiAdapter(context: AdapterFactoryContext, id = 'openai
           return response
         } catch (error) {
           const retryable = error instanceof HarnessError && error.retryable
-          if (!retryable || attempt >= context.retries || emittedAny || options.signal?.aborted === true) throw error
+          const canResetPartial = emittedAny && typeof options.onStreamReset === 'function'
+          if (!retryable || attempt >= context.retries || options.signal?.aborted === true ||
+            (emittedAny && !canResetPartial)) throw error
+          if (emittedAny) {
+            options.onStreamReset?.()
+            emittedAny = false
+          }
           const delay = backoffMs(attempt, error)
           attempt += 1
           await sleep(delay, options.signal)
@@ -237,10 +243,16 @@ async function fetchOnce(
       )
     }
     const cause = error instanceof Error ? error.message : String(error)
-    throw new HarnessError('LLM_HTTP_ERROR', `无法连接模型服务（${context.baseUrl}）：${cause}`, {
+    const transport = isTransportError(error)
+    throw new HarnessError(
+      'LLM_HTTP_ERROR',
+      `${transport ? '模型服务流式响应中断' : '无法连接模型服务'}（${context.baseUrl}）：${cause}`,
+      {
       retryable: true,
       cause: error,
-    })
+      ...(transport ? { details: { transport: true } } : {}),
+      },
+    )
   } finally {
     clearTimeout(timer)
     options.signal?.removeEventListener('abort', onAbort)
@@ -423,4 +435,18 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     }
     signal?.addEventListener('abort', onAbort, { once: true })
   })
+}
+
+/** undici/fetch 的流式中断通常只留下 "terminated"；保留同类传输错误的重试语义。 */
+function isTransportError(error: unknown): boolean {
+  const parts: string[] = []
+  if (error instanceof Error) {
+    parts.push(error.message)
+    if (error.cause instanceof Error) parts.push(error.cause.message)
+  } else {
+    parts.push(String(error))
+  }
+  return /terminated|premature close|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|other side closed|socket|fetch failed|HTTP2 request did not get a response/i.test(
+    parts.join(' '),
+  )
 }

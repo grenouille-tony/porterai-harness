@@ -72,6 +72,9 @@
   Web 运行设置支持搜索开关/provider/端点/凭据变量/数量限制，工具结果 metadata 在 UI 展示来源卡片与引用列表。
 - Web 渲染：Markdown 支持 GFM 表格与删除线；回答中的本地文件引用渲染为可点击的文件链接，点击后通过
   `/api/file` 预览（受沙箱路径检查约束）；增加 file-references prompt section，要求引用已有文件时使用链接并标注行号。
+- LLM 传输恢复：把 `terminated` / premature close 等流式中断识别为传输错误；Web 在已有部分
+  reasoning/文本输出时通过 `stream-reset` 清空瞬态内容并重试，避免 `emittedAny` 阻止恢复自动重试；
+  错误消息区分“流式响应中断”和普通连接失败。
 
 ### Fixed
 

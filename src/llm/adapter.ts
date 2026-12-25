@@ -23,6 +23,8 @@ export interface LlmCallOptions {
   onTextDelta?: (delta: string) => void
   /** 流式思考内容增量（瞬态，不落日志；最终整段写入 assistant/message.reasoning） */
   onReasoningDelta?: (delta: string) => void
+  /** 流式响应中途失败、准备重试前清理已展示的部分输出（仅 UI 瞬态，无日志） */
+  onStreamReset?: () => void
 }
 
 export interface LlmResponse {

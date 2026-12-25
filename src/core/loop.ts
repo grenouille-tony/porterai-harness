@@ -51,6 +51,8 @@ export interface LoopHooks {
   onStep?(turn: number, step: number): void
   onAssistantDelta?(delta: string): void
   onReasoningDelta?(delta: string): void
+  /** 流式响应中途失败、适配器准备重试时，清理已展示的瞬态输出 */
+  onStreamReset?(): void
   onToolCall?(call: { id: string; name: string; args: Record<string, unknown> }, turn: number, step: number): void
   onToolResult?(
     call: { id: string; name: string; args: Record<string, unknown> },
@@ -267,8 +269,9 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
         { messages, tools: specs },
         {
           ...(options.signal === undefined ? {} : { signal: options.signal }),
-          ...(hooks.onAssistantDelta === undefined ? {} : { onTextDelta: hooks.onAssistantDelta }),
-          ...(hooks.onReasoningDelta === undefined ? {} : { onReasoningDelta: hooks.onReasoningDelta }),
+        ...(hooks.onAssistantDelta === undefined ? {} : { onTextDelta: hooks.onAssistantDelta }),
+        ...(hooks.onReasoningDelta === undefined ? {} : { onReasoningDelta: hooks.onReasoningDelta }),
+        ...(hooks.onStreamReset === undefined ? {} : { onStreamReset: hooks.onStreamReset }),
         },
       )
 

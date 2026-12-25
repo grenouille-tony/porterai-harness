@@ -56,7 +56,7 @@ PorterAI 读取**工作区**的环境文件，而不是启动命令所在目录�
 | `temperature` | `0.2` | 采样温度 |
 | `maxOutputTokens` | 未设置 | 传给 `max_tokens` |
 | `requestTimeoutMs` | `180000` | 单次模型请求超时 |
-| `retries` | `2` | 429/5xx/网络错误重试次数（指数退避，尊重 Retry-After） |
+| `retries` | `2` | 429/5xx/网络错误重试次数（指数退避，尊重 Retry-After）；流式中途断开时 Web 会清空部分输出后重试，CLI 不带部分输出重试 |
 | `streaming` | `true` | 流式输出（瞬态，不落日志） |
 | `toolOrder` | 未设置 | 模型可见 tools schema 顺序；未设置时按名称字典序，设置时必须包含 `<unlisted-tools>` |
 

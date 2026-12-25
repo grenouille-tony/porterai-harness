@@ -177,6 +177,7 @@ Content-Type: text/event-stream
 | `session-event` | `{seq, type, at}` | 有新持久事件；客户端应重新拉投影 |
 | `delta` | `{delta}` | 瞬态 token 增量（不落日志） |
 | `reasoning` | `{delta}` | 瞬态思考内容增量（模型支持 `reasoning_content` 时；不落日志，结束时存入 `assistant/message.reasoning`） |
+| `stream-reset` | `{}` | 流式响应中途失败并准备重试；客户端应清空当前瞬态输出 |
 | `tool` | `{phase, callId, name, isError?, durationMs?}` | 工具开始/结束（用于即时反馈） |
 | `compaction` | `{shadowed, before, after}` | 发生压缩 |
 | `approval` | `{id, sessionId, tool, reason, argsPreview, ...}` | 需要审批 |

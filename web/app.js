@@ -1320,6 +1320,10 @@ function connectStream(id) {
     const data = JSON.parse(event.data)
     appendReasoningDelta(data.delta ?? '')
   })
+  stream.addEventListener('stream-reset', () => {
+    if (state.liveEl === null) return
+    clearLiveText()
+  })
   stream.addEventListener('status', (event) => {
     const data = JSON.parse(event.data)
     if (data.state === 'running') state.running = true

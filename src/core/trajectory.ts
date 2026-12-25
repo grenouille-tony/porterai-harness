@@ -49,6 +49,7 @@ export interface TrajectoryUserItem {
   turn: number | null
   step: number | null
   text: string
+  images?: ImagePart[]
 }
 
 export interface TrajectoryContextItem {
@@ -291,6 +292,9 @@ export function projectTrajectory(
             turn,
             step,
             text: event.data.text,
+            ...(event.data.images === undefined || event.data.images.length === 0
+              ? {}
+              : { images: event.data.images }),
           }))
         } else {
           const replaced = replacedBy.get(event.seq)

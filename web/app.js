@@ -688,8 +688,16 @@ function renderTrajectoryRow(item, previousPromptSeq) {
   } else if (item.kind === 'user') {
     const text = document.createElement('div')
     text.className = 'trajectory-text'
-    text.appendChild(renderMarkdownWithFiles(item.text))
-    body.appendChild(trajectoryFold(trajectoryPreview(item.text) || '（空消息）', text))
+    if (item.text.trim() !== '') text.appendChild(renderMarkdownWithFiles(item.text))
+    const imagesBlock = renderToolImages(item.images)
+    if (imagesBlock !== undefined) {
+      imagesBlock.classList.add('trajectory-images')
+      text.appendChild(imagesBlock)
+    }
+    const imageSummary = Array.isArray(item.images) && item.images.length > 0
+      ? `${item.images.length} 张图片`
+      : ''
+    body.appendChild(trajectoryFold(trajectoryPreview(item.text) || imageSummary || '（空消息）', text))
   } else if (item.kind === 'context') {
     const details = document.createElement('details')
     details.className = `trajectory-context${item.active ? ' active' : ''}`

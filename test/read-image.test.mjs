@@ -248,6 +248,11 @@ test('聊天消息：HTTP 支持图片附件并进入模型历史、投影与 We
     const item = view.items.find((entry) => entry.kind === 'message' && entry.role === 'user')
     assert.ok(item !== undefined)
     assert.equal(item.images.length, 1)
+    const trajectory = await (await fetch(`${base}/api/sessions/${created.id}/trajectory`)).json()
+    const trajectoryUser = trajectory.items.find((entry) => entry.kind === 'user')
+    assert.ok(trajectoryUser !== undefined)
+    assert.equal(trajectoryUser.images.length, 1)
+    assert.equal(trajectoryUser.images[0].name, 'clip.png')
 
     // 纯图片消息（text 为空）也允许发送。
     const imageOnly = await fetch(url, {

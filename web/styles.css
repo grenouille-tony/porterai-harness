@@ -434,47 +434,6 @@ a:focus-visible {
   gap: 8px;
 }
 
-.sidebar-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sidebar-action {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-
-.sidebar-action:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.sidebar-action[aria-expanded="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.sidebar-action-icon {
-  flex: none;
-  width: 16px;
-  text-align: center;
-  font-size: 13px;
-  line-height: 1;
-}
-
 .workspace {
   font-size: 11px;
   color: var(--faint);
@@ -566,6 +525,78 @@ a:focus-visible {
   gap: 8px;
   flex: none;
   position: relative;
+}
+
+.topbar-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  flex: none;
+  background: var(--border);
+}
+
+.theme-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.theme-pill:hover {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.theme-pill[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--accent);
+}
+
+.theme-pill .icon-svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.theme-pill .icon-chevron {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  opacity: 0.65;
+}
+
+.topbar-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+}
+
+.topbar-tools .icon-button {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+
+.icon-button .icon-svg {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .chip {
@@ -3253,12 +3284,12 @@ details.request-message[open] > .request-message-summary::before {
 
 .theme-menu {
   position: absolute;
-  left: 0;
+  top: calc(100% + 10px);
   right: 0;
-  bottom: calc(100% + 8px);
-  top: auto;
+  bottom: auto;
+  left: auto;
   z-index: 30;
-  width: auto;
+  width: 250px;
   padding: 6px;
   display: flex;
   flex-direction: column;

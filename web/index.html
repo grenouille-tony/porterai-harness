@@ -37,29 +37,6 @@
 
         <div class="sidebar-footer">
           <div class="workspace" id="workspace" title="">工作区加载中…</div>
-          <div class="sidebar-actions">
-            <button
-              class="sidebar-action"
-              id="theme-toggle"
-              type="button"
-              title="选择主题"
-              aria-label="选择主题"
-              aria-haspopup="menu"
-              aria-expanded="false"
-            >
-              <span class="sidebar-action-icon" id="theme-toggle-icon">☾</span>
-              <span id="theme-toggle-label">主题 · 墨夜</span>
-            </button>
-            <button class="sidebar-action" id="settings-btn" type="button" title="运行设置" aria-label="运行设置">
-              <span class="sidebar-action-icon">⚙</span>
-              <span>运行设置</span>
-            </button>
-            <button class="sidebar-action" id="caps-btn" type="button" title="能力与配置" aria-label="能力与配置">
-              <span class="sidebar-action-icon">ⓘ</span>
-              <span>能力与配置</span>
-            </button>
-          </div>
-          <div class="theme-menu hidden" id="theme-menu" role="menu" aria-label="可选主题"></div>
           <div class="sidebar-meta">
             <span id="version">PorterAI Harness</span>
           </div>
@@ -81,6 +58,41 @@
             <span class="chip subtle" id="sandbox-chip"></span>
             <span class="chip subtle" id="context-chip" title="上下文已用比例"></span>
             <span class="usage" id="usage"></span>
+            <span class="topbar-divider" aria-hidden="true"></span>
+            <button
+              class="theme-pill"
+              id="theme-toggle"
+              type="button"
+              title="主题：墨夜"
+              aria-label="当前主题：墨夜"
+              aria-haspopup="menu"
+              aria-expanded="false"
+            >
+              <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+                <path d="M12 3.5a8.5 8.5 0 0 1 0 17V3.5Z" fill="currentColor" stroke="none" />
+              </svg>
+              <span id="theme-toggle-label">墨夜</span>
+              <svg class="icon-chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <div class="topbar-tools" role="group" aria-label="运行工具">
+              <button class="icon-button" id="settings-btn" type="button" title="运行设置" aria-label="运行设置">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                  <path d="M4 7h9" /><path d="M18 7h2" /><circle cx="16" cy="7" r="2" />
+                  <path d="M4 12h2" /><path d="M11 12h9" /><circle cx="9" cy="12" r="2" />
+                  <path d="M4 17h7" /><path d="M16 17h4" /><circle cx="14" cy="17" r="2" />
+                </svg>
+              </button>
+              <button class="icon-button" id="caps-btn-2" type="button" title="能力与配置" aria-label="能力与配置">
+                <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3.5 19 7.5v9L12 20.5 5 16.5v-9Z" />
+                  <path d="M5 7.5 12 11.5 19 7.5" /><path d="M12 11.5v9" />
+                </svg>
+              </button>
+            </div>
+            <div class="theme-menu hidden" id="theme-menu" role="menu" aria-label="可选主题"></div>
           </div>
         </header>
 

@@ -33,6 +33,21 @@ export interface ToolCall {
   args: Record<string, unknown>
 }
 
+/** 视觉模型可消费的图片媒体类型。 */
+export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+
+/** 随工具结果/消息携带的图片块（base64 原始字节，不带 data URL 前缀）。 */
+export interface ImagePart {
+  mediaType: ImageMediaType
+  /** 图片字节的 base64 编码 */
+  dataBase64: string
+  /** 展示名/来源路径 */
+  name?: string
+  bytes?: number
+  width?: number
+  height?: number
+}
+
 export interface Message {
   role: Role
   text: string
@@ -45,9 +60,11 @@ export interface Message {
   toolCallId?: string
   /**
    * 工具失败时置 true。失败不是异常，而是一种要交回给模型的结果——
-   * 模型看到"文件不存在"才会去列目录，看到"命令报错"才会去修。
+  * 模型看到"文件不存在"才会去列目录，看到"命令报错"才会去修。
    */
   isError?: boolean
+  /** 工具结果附带的图片；由支持视觉输入的模型消费 */
+  images?: ImagePart[]
 }
 
 /** 向用户提问时的选项。 */

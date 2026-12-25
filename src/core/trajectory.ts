@@ -10,7 +10,7 @@
 
 import type { PromptSectionSnapshot, SessionEvent } from './events.js'
 import type { SessionLog } from './session.js'
-import type { TokenUsage, ToolSpec } from './types.js'
+import type { ImagePart, TokenUsage, ToolSpec } from './types.js'
 
 export type PromptChangeKind = 'initial' | 'system' | 'tools' | 'system-and-tools'
 
@@ -88,6 +88,7 @@ export interface TrajectoryToolItem {
   status: 'running' | 'ok' | 'error'
   result?: string
   metadata?: Record<string, unknown>
+  images?: ImagePart[]
   durationMs?: number
   errorCode?: string
 }
@@ -354,6 +355,7 @@ export function projectTrajectory(
             existing.status = event.data.isError ? 'error' : 'ok'
             existing.result = event.data.content
             if (event.data.metadata !== undefined) existing.metadata = event.data.metadata
+            if (event.data.images !== undefined) existing.images = event.data.images
             existing.time = event.time
             if (event.data.durationMs !== undefined) existing.durationMs = event.data.durationMs
             if (event.data.error !== undefined) existing.errorCode = event.data.error.code
@@ -372,6 +374,9 @@ export function projectTrajectory(
           status: event.data.isError ? 'error' : 'ok',
           result: event.data.content,
           ...(event.data.metadata === undefined ? {} : { metadata: event.data.metadata }),
+          ...(event.data.images === undefined || event.data.images.length === 0
+            ? {}
+            : { images: event.data.images }),
           ...(event.data.durationMs === undefined ? {} : { durationMs: event.data.durationMs }),
           ...(event.data.error === undefined ? {} : { errorCode: event.data.error.code }),
         }))

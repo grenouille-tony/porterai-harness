@@ -21,7 +21,7 @@
 
 import { HarnessError, toHarnessError } from '../core/errors.js'
 import { validateArgs, type JsonSchema } from '../core/schema.js'
-import type { ToolCall } from '../core/types.js'
+import type { ImagePart, ToolCall } from '../core/types.js'
 import { ToolFailure, type ToolDefinition, type ToolOutput } from '../tools/types.js'
 
 export const TOOL_ERRORS = {
@@ -62,6 +62,7 @@ export interface ToolOutcome {
   error?: { name: string; code: string }
   durationMs?: number
   metadata?: Record<string, unknown>
+  images?: ImagePart[]
 }
 
 export type PreHook = (exec: ToolExecution, next: () => Promise<PreDecision>) => Promise<PreDecision>
@@ -268,6 +269,7 @@ export class ToolPipeline {
           content: raw.content,
           isError: false,
           ...(raw.metadata === undefined ? {} : { metadata: raw.metadata }),
+          ...(raw.images === undefined || raw.images.length === 0 ? {} : { images: [...raw.images] }),
         }
       } catch (error) {
         if (timedOut) {

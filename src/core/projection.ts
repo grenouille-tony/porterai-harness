@@ -10,7 +10,7 @@
 
 import type { TodoItem } from './events.js'
 import type { SessionLog } from './session.js'
-import type { TokenUsage, WorkspaceChangedFile } from './types.js'
+import type { ImagePart, TokenUsage, WorkspaceChangedFile } from './types.js'
 
 export type ViewItem =
   | {
@@ -32,6 +32,7 @@ export type ViewItem =
       result: string
       isError: boolean
       metadata?: Record<string, unknown>
+      images?: ImagePart[]
       durationMs?: number
       at: number
     }
@@ -180,6 +181,9 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
           result: truncate(event.data.content, RESULT_PREVIEW_LIMIT),
           isError: event.data.isError,
           ...(event.data.metadata === undefined ? {} : { metadata: event.data.metadata }),
+          ...(event.data.images === undefined || event.data.images.length === 0
+            ? {}
+            : { images: event.data.images }),
           ...(event.data.durationMs === undefined ? {} : { durationMs: event.data.durationMs }),
           at: event.time,
         })

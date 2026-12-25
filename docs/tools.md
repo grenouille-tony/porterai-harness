@@ -20,6 +20,7 @@
 | `ENOENT` / `EISDIR` / `BINARY_FILE` | 文件不存在/是目录/二进制 |
 | `EDIT_NOT_FOUND` / `EDIT_NOT_UNIQUE` / `EDIT_OVERLAP` | 精确替换找不到/不唯一/多个修改重叠 |
 | `PATCH_SYNTAX` / `PATCH_MISMATCH` / `PATCH_SAME_TARGET` / `PATCH_SYMLINK_SOURCE` | 补丁语法/上下文不匹配/移动到自身/对符号链接做删除或移动 |
+| `IMAGE_UNSUPPORTED_FORMAT` / `IMAGE_TOO_LARGE` | 图片格式不受支持/图片超过大小上限 |
 | `DENIED_BY_POLICY` / `PROTECTED_PATH` | 策略或受保护目录拒绝 |
 | `APPROVAL_REQUIRED` / `APPROVAL_UNAVAILABLE` / `APPROVAL_REJECTED` | 审批相关 |
 | `QUESTION_UNAVAILABLE` / `QUESTION_TIMEOUT` / `QUESTION_CANCELLED` / `DELEGATED_CALLER` | 向用户提问相关 |
@@ -39,6 +40,18 @@
 - 成功记录"已观测"（mtime + size）；
 - 读不存在的路径会记录"确认不存在"并返回 `ENOENT`，随后可直接 `write_file`；
 - 二进制/超大文件（>5MB）拒绝。
+
+### `read_image`
+
+```json
+{ "path": "assets/screenshot.png" }
+```
+
+- 读取 PNG / JPEG / WebP / GIF 图片，把图片本身作为多模态图片块附在工具结果中返回给支持视觉输入的模型；
+- 同时返回 `<path> / <type> / <content>` 文本元信息（格式、宽高、字节数），并写入 `tool/result` 事件的 `images`；
+- 按文件魔数识别格式（不信任扩展名），不支持格式返回 `IMAGE_UNSUPPORTED_FORMAT`；超过 5MB 返回 `IMAGE_TOO_LARGE`（不做自动缩放）；
+- 成功读取会记录"已观测"；模型需要支持图片输入（OpenAI 兼容端点会把图片序列化为 `image_url` data URL）；
+- Web UI 会在工具卡片、轨迹和请求详情中展示图片；图片 base64 随会话日志持久化，压缩时按图片估算 token。
 
 ### `write_file`
 

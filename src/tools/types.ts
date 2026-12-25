@@ -12,7 +12,7 @@
 import type { HarnessConfig } from '../core/config.js'
 import type { Logger } from '../core/logger.js'
 import type { PromptSection } from '../core/prompt.js'
-import type { QuestionItem } from '../core/types.js'
+import type { ImagePart, QuestionItem } from '../core/types.js'
 import type { QuestionOutcome } from '../interaction/questions.js'
 import type { TodoBoard } from '../core/todo.js'
 import type { Observations } from '../security/observation.js'
@@ -104,6 +104,8 @@ export interface ToolDefinition {
 
 export interface ToolOutput {
   content: string
+  /** 附在工具结果里的图片块；模型可见（视觉模型）且会写入 tool/result 事件 */
+  images?: ImagePart[]
   metadata?: Record<string, unknown>
 }
 

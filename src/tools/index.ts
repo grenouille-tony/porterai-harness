@@ -17,6 +17,7 @@ import { createAskUserQuestionTool } from './ask-user.js'
 
 export * from './types.js'
 export { fsTools, readFileTool, writeFileTool, editFileTool, listDirTool, globTool, grepTool } from './fs.js'
+export { readImageTool, sniffImageMediaType, imageDimensions, MAX_IMAGE_BYTES } from './image.js'
 export {
   applyPatchTool,
   parsePatch,

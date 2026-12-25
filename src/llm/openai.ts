@@ -15,7 +15,7 @@
 import { HarnessError } from '../core/errors.js'
 import { estimateMessagesTokens, estimateTokens } from '../core/tokens.js'
 import { redactValue } from '../security/redact.js'
-import type { Message, TokenUsage, ToolCall } from '../core/types.js'
+import type { ImagePart, Message, TokenUsage, ToolCall } from '../core/types.js'
 import type { AdapterFactoryContext, LlmAdapter, LlmCallOptions, LlmRequest, LlmResponse } from './adapter.js'
 import { parseSse } from './sse.js'
 
@@ -29,12 +29,16 @@ interface WireToolCall {
 
 interface WireMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string | null
+  content: string | null | WireContentPart[]
   /** DeepSeek 思考模式 + tools 时需要回传的历史思维链 */
   reasoning_content?: string
   tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>
   tool_call_id?: string
 }
+
+type WireContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
 
 interface WireUsage {
   prompt_tokens?: number
@@ -351,7 +355,7 @@ function toWireMessages(messages: readonly Message[], includeReasoning: boolean)
       const prefix = message.isError === true ? '[tool error] ' : ''
       out.push({
         role: 'tool',
-        content: `${prefix}${message.text}`,
+        content: wireContent(`${prefix}${message.text}`, message.images),
         tool_call_id: message.toolCallId ?? '',
       })
       continue
@@ -372,9 +376,24 @@ function toWireMessages(messages: readonly Message[], includeReasoning: boolean)
       })
       continue
     }
-    out.push({ role: message.role === 'system' ? 'system' : 'user', content: message.text })
+    out.push({
+      role: message.role === 'system' ? 'system' : 'user',
+      content: wireContent(message.text, message.images),
+    })
   }
   return out
+}
+
+/** 无图片时保持字符串内容（兼容纯文本模型/端点）；有图片时使用 OpenAI 多模态内容数组。 */
+function wireContent(text: string, images: readonly ImagePart[] | undefined): string | WireContentPart[] {
+  if (images === undefined || images.length === 0) return text
+  return [
+    { type: 'text', text },
+    ...images.map((image) => ({
+      type: 'image_url' as const,
+      image_url: { url: `data:${image.mediaType};base64,${image.dataBase64}` },
+    })),
+  ]
 }
 
 function parseToolCalls(raw: readonly WireToolCall[]): ToolCall[] {

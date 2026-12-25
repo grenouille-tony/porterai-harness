@@ -13,6 +13,7 @@
  */
 
 import type {
+  ImagePart,
   MessageSource,
   QuestionAnswer,
   QuestionItem,
@@ -122,6 +123,8 @@ export interface SessionEventMap {
     isError: boolean
     /** 工具返回的可选结构化信息（供 UI 展示，不进入模型上下文） */
     metadata?: Record<string, unknown>
+    /** 工具结果附带的图片（如 read_image）；会进入模型上下文与日志 */
+    images?: ImagePart[]
     durationMs?: number
     error?: { name: string; code: string }
   }

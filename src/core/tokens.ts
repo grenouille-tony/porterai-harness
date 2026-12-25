@@ -25,6 +25,8 @@ export function estimateMessageTokens(message: Message): number {
   for (const call of message.toolCalls ?? []) {
     total += estimateTokens(JSON.stringify(call.args)) + estimateTokens(call.name) + 8
   }
+  // 图片不计 base64 文本长度，按每张约 765 token 的保守值估算。
+  total += (message.images?.length ?? 0) * 765
   return total
 }
 

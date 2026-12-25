@@ -2,7 +2,7 @@
  * PorterAI Harness · 文件工具
  *
  * 覆盖 coding agent 90% 的文件操作：
- *   read_file / write_file / apply_patch / edit_file / list_dir / glob / grep
+ *   read_file / read_image / write_file / apply_patch / edit_file / list_dir / glob / grep
  *
  * 关键设计：
  *   - **写前必读**：写/改都要过 Observations 门禁（读不存在的路径 = 确认不存在）；
@@ -17,6 +17,7 @@ import { ToolFailure, booleanArg, numberArg, stringArg, type ToolDefinition, typ
 import { globToRegExp, toPosix, walkFiles } from './paths.js'
 import { PROMPT_ORDERS } from '../core/prompt.js'
 import { applyPatchTool } from './apply-patch.js'
+import { readImageTool } from './image.js'
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024
 const MAX_READ_LINES = 2_000
@@ -606,6 +607,7 @@ export const grepTool: ToolDefinition = {
 
 export const fsTools: readonly ToolDefinition[] = [
   readFileTool,
+  readImageTool,
   writeFileTool,
   applyPatchTool,
   editFileTool,

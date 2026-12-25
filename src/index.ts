@@ -11,6 +11,7 @@ export { loadConfig, type HarnessConfig, type LoadedConfig, type ConfigFile } fr
 export { SessionLog } from './core/session.js'
 export { SessionStore, SessionFile, readSessionFile, createSessionId, SESSION_FORMAT } from './core/persistence.js'
 export type { SessionEvent, SessionEventType, TurnEndReason, TodoItem } from './core/events.js'
+export type { ImageMediaType, ImagePart } from './core/types.js'
 export { describeEvent } from './core/events.js'
 export { project, type ViewModel, type ViewItem } from './core/projection.js'
 export {
@@ -27,7 +28,7 @@ export { PromptAssembler, defaultSections, loadInstructions } from './core/promp
 export { ToolRegistry } from './ext/registry.js'
 export { ToolFailure } from './tools/types.js'
 export { QuestionBroker, type QuestionOutcome, type QuestionOutcomeKind } from './interaction/questions.js'
-export type { ToolDefinition, ToolContext, ToolSpec } from './tools/types.js'
+export type { ToolDefinition, ToolContext, ToolOutput, ToolSpec } from './tools/types.js'
 export { createWebService, type WebService } from './web/service.js'
 export { createWebSearchProvider } from './web/search-provider.js'
 export type { WebSearchProvider, WebSearchResult, WebSearchSource } from './web/types.js'

@@ -226,6 +226,9 @@ export class SessionLog {
           text: event.data.content,
           toolCallId: event.data.callId,
           isError: event.data.isError,
+          ...(event.data.images === undefined || event.data.images.length === 0
+            ? {}
+            : { images: [...event.data.images] }),
         }
       default:
         return null

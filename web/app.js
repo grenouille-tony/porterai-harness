@@ -792,6 +792,8 @@ function renderTrajectoryTool(item) {
   if (item.args !== '') body.appendChild(trajectorySection('参数', item.args))
   const sourcesBlock = renderWebSources(item)
   if (sourcesBlock !== undefined) body.appendChild(sourcesBlock)
+  const imagesBlock = renderToolImages(item.images)
+  if (imagesBlock !== undefined) body.appendChild(imagesBlock)
   if (item.result !== undefined) body.appendChild(trajectorySection(item.status === 'error' ? '错误结果' : '结果', item.result))
   if (item.errorCode !== undefined) {
     const code = document.createElement('div')
@@ -1227,6 +1229,8 @@ function renderRequestInput(detail) {
       text.textContent = message.text
       content.appendChild(text)
     }
+    const imagesBlock = renderToolImages(message.images)
+    if (imagesBlock !== undefined) content.appendChild(imagesBlock)
     if (message.toolCalls !== undefined && message.toolCalls.length > 0) {
       const details = document.createElement('details')
       details.className = 'request-tool-calls'
@@ -1262,6 +1266,9 @@ function requestMessagePreview(message) {
   if (flat !== '') parts.push(flat.length > 110 ? `${flat.slice(0, 110)}…` : flat)
   if (message.toolCalls !== undefined && message.toolCalls.length > 0) {
     parts.push(`${message.toolCalls.length} 个 tool call`)
+  }
+  if (Array.isArray(message.images) && message.images.length > 0) {
+    parts.push(`${message.images.length} 张图片`)
   }
   if (message.toolCallId !== undefined) parts.push(message.toolCallId)
   return parts.join(' · ') || '（空消息）'
@@ -1606,10 +1613,33 @@ function renderTool(item) {
   body.className = 'tool-body'
   const argsBlock = section('参数', item.args || '（无）')
   const sourcesBlock = renderWebSources(item)
+  const imagesBlock = renderToolImages(item.images)
   const resultBlock = section('结果', item.result || '（无输出）')
-  body.append(argsBlock, ...(sourcesBlock === undefined ? [] : [sourcesBlock]), resultBlock)
+  body.append(
+    argsBlock,
+    ...(sourcesBlock === undefined ? [] : [sourcesBlock]),
+    ...(imagesBlock === undefined ? [] : [imagesBlock]),
+    resultBlock,
+  )
   details.appendChild(body)
   return details
+}
+
+function renderToolImages(images) {
+  if (!Array.isArray(images) || images.length === 0) return undefined
+  const wrapper = document.createElement('div')
+  wrapper.className = 'tool-images'
+  for (const image of images) {
+    if (typeof image !== 'object' || image === null || typeof image.dataBase64 !== 'string') continue
+    const img = document.createElement('img')
+    img.className = 'tool-image'
+    img.loading = 'lazy'
+    img.alt = typeof image.name === 'string' ? image.name : 'image'
+    const mediaType = typeof image.mediaType === 'string' ? image.mediaType : 'image/png'
+    img.src = `data:${mediaType};base64,${image.dataBase64}`
+    wrapper.appendChild(img)
+  }
+  return wrapper.childElementCount === 0 ? undefined : wrapper
 }
 
 function renderWebSources(item) {

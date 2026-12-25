@@ -2733,3 +2733,18 @@ details.request-message[open] > .request-message-summary::before {
   flex-direction: column;
   gap: 8px;
 }
+
+.tool-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.tool-image {
+  max-width: 100%;
+  max-height: 320px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface, transparent);
+}

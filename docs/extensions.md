@@ -229,6 +229,7 @@ stdio，一行一条 JSON-RPC 2.0：
 ```text
 -1000 identity
 1100  tool:read         （read_file 可见时）
+1150  tool:read_image   （read_image 可见时）
 1200  tool:write        （write_file 可见时）
 1250  tool:apply_patch  （apply_patch 可见时）
 1300  tool:edit         （edit_file 可见时）

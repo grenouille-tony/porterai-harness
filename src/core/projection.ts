@@ -22,6 +22,11 @@ export type ViewItem =
       /** 模型思考内容（模型支持时）；只在 UI 展示，不作为后续模型输入 */
       reasoning?: string
       images?: ImagePart[]
+      /** 用户消息所在轮次与问答耗时（用于快捷导航与计时显示） */
+      turn?: number
+      startedAt?: number
+      endedAt?: number
+      durationMs?: number
       at: number
     }
   | {
@@ -132,6 +137,17 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
       calls.set(event.data.callId, { name: event.data.name, args: event.data.args, at: event.time })
     }
   }
+  const turnBySeq = new Map<number, number>()
+  const turnEndByTurn = new Map<number, number>()
+  let activeTurn: number | null = null
+  for (const event of session.events) {
+    if (event.type === 'turn/start') activeTurn = event.data.turn
+    if (activeTurn !== null) turnBySeq.set(event.seq, activeTurn)
+    if (event.type === 'turn/end') {
+      if (activeTurn !== null) turnEndByTurn.set(activeTurn, event.time)
+      activeTurn = null
+    }
+  }
 
   for (const seq of session.surfaceNodes()) {
     const event = session.eventAt(seq)
@@ -141,6 +157,8 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
         break
       case 'user/message': {
         if (event.data.source === 'user') {
+          const userTurn = turnBySeq.get(seq)
+          const endedAt = userTurn === undefined ? undefined : turnEndByTurn.get(userTurn)
           items.push({
             kind: 'message',
             seq,
@@ -149,6 +167,11 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
             ...(event.data.images === undefined || event.data.images.length === 0
               ? {}
               : { images: event.data.images }),
+            ...(userTurn === undefined ? {} : { turn: userTurn }),
+            startedAt: event.time,
+            ...(endedAt === undefined
+              ? {}
+              : { endedAt, durationMs: Math.max(0, endedAt - event.time) }),
             at: event.time,
           })
           break
@@ -219,13 +242,6 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
   }
 
   // workspace/changes 是 log-only 事件，不进入 surface；插到对应 turn 的末尾。
-  const turnBySeq = new Map<number, number>()
-  let turnOfEvent: number | null = null
-  for (const event of session.events) {
-    if (event.type === 'turn/start') turnOfEvent = event.data.turn
-    if (turnOfEvent !== null) turnBySeq.set(event.seq, turnOfEvent)
-    if (event.type === 'turn/end') turnOfEvent = null
-  }
   for (const event of session.events) {
     if (event.type !== 'workspace/changes' || event.data.files.length === 0) continue
     const item: ViewItem = {

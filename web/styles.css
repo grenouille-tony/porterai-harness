@@ -2143,6 +2143,10 @@ html[data-theme="light"] .toast {
   border-radius: 6px;
 }
 
+.trajectory-row.has-side {
+  grid-template-columns: 54px minmax(0, 1fr) auto;
+}
+
 .trajectory-row:hover {
   background: var(--surface-1);
 }
@@ -2176,14 +2180,23 @@ html[data-theme="light"] .toast {
 }
 
 .trajectory-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   min-width: 0;
   font-size: 13px;
   line-height: 1.55;
 }
 
+.trajectory-body > :not(.trajectory-step) {
+  flex: 1;
+  min-width: 0;
+}
+
 .trajectory-step {
-  display: block;
-  margin-bottom: 2px;
+  display: inline-block;
+  flex: none;
+  margin: 2px 0 0;
   color: var(--faint);
   font-family: var(--mono);
   font-size: 10px;
@@ -2191,7 +2204,7 @@ html[data-theme="light"] .toast {
 
 .trajectory-prompt-button {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
   gap: 4px 10px;
   width: 100%;
@@ -2201,6 +2214,8 @@ html[data-theme="light"] .toast {
   text-align: left;
   color: var(--text);
   font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .trajectory-prompt-button:hover .trajectory-prompt-hint,
@@ -2209,11 +2224,15 @@ html[data-theme="light"] .toast {
 }
 
 .trajectory-prompt-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--faint);
   font-size: 11px;
 }
 
 .trajectory-prompt-hint {
+  flex: none;
   margin-left: auto;
   color: var(--muted);
   font-size: 11px;
@@ -2236,14 +2255,10 @@ html[data-theme="light"] .toast {
   margin-bottom: 6px;
 }
 
-.trajectory-thinking > summary {
+.trajectory-thinking-title {
+  margin-bottom: 3px;
   color: var(--muted);
   font-size: 11px;
-  cursor: pointer;
-}
-
-.trajectory-thinking[open] > summary {
-  margin-bottom: 4px;
 }
 
 .trajectory-thinking .reasoning-text {
@@ -2258,15 +2273,18 @@ html[data-theme="light"] .toast {
 
 .trajectory-context > summary {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
   cursor: pointer;
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .trajectory-context-status {
+  flex: none;
   padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -2316,12 +2334,14 @@ html[data-theme="light"] .toast {
 
 .trajectory-tool > summary {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
   gap: 4px 8px;
   padding: 5px 9px;
   cursor: pointer;
   list-style: none;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .trajectory-tool > summary::-webkit-details-marker {
@@ -2386,11 +2406,17 @@ html[data-theme="light"] .toast {
   cursor: pointer;
   color: var(--warning);
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .trajectory-notice {
   color: var(--danger);
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .prompt-dialog .dialog-body {
@@ -2567,6 +2593,9 @@ html[data-theme="light"] .toast {
     padding-left: 0;
     padding-right: 0;
   }
+  .trajectory-row.has-side {
+    grid-template-columns: 46px minmax(0, 1fr) auto;
+  }
   .trajectory-prompt-hint {
     flex-basis: 100%;
     margin-left: 0;
@@ -2580,7 +2609,7 @@ html[data-theme="light"] .toast {
 
 .trajectory-request-button {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
   gap: 4px 10px;
   width: 100%;
@@ -2590,6 +2619,7 @@ html[data-theme="light"] .toast {
   text-align: left;
   color: var(--text);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .trajectory-request-button:hover,
@@ -2769,6 +2799,9 @@ html[data-theme="light"] .toast {
   font-size: 12px;
   line-height: 1.55;
   list-style: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .trajectory-fold > summary::-webkit-details-marker {
@@ -2965,18 +2998,112 @@ details.request-message[open] > .request-message-summary::before {
   box-shadow: 0 0 0 3px rgba(94, 234, 212, 0.08);
 }
 
-.trajectory-request-button.inline {
+.trajectory-request-button.side {
   width: auto;
-  margin-top: 6px;
-  padding: 2px 0;
+  align-self: start;
+  margin: 0;
+  padding: 2px 0 2px 6px;
   font-size: 11px;
   opacity: 0.72;
 }
 
-.trajectory-request-button.inline:hover {
+.trajectory-request-button.side:hover {
   opacity: 1;
 }
 
-.trajectory-request-button.inline .trajectory-request-meta {
+.trajectory-request-button.side .trajectory-request-meta {
   display: none;
+}
+
+.question-nav {
+  position: fixed;
+  right: 14px;
+  top: 150px;
+  bottom: 150px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: min(190px, 16vw);
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.question-nav.hidden {
+  display: none;
+}
+
+.question-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.question-nav-item:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.question-nav-item.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.question-nav-index {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-2);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.question-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.question-nav-time {
+  flex: none;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.message-timing {
+  align-self: flex-end;
+  margin-top: 2px;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.message-timing.live {
+  color: var(--warning);
+}
+
+@media (max-width: 1180px) {
+  .question-nav {
+    display: none;
+  }
 }

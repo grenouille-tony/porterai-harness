@@ -132,6 +132,7 @@ boot()
 async function boot() {
   captureToken()
   startPresenceHeartbeat()
+  startTimingTicker()
   initTheme()
   bindEvents()
   await Promise.all([loadConfig(), loadSessions()])
@@ -265,6 +266,7 @@ function bindEvents() {
 
   transcript.addEventListener('scroll', () => {
     state.pinned = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 120
+    updateQuestionNavActive()
   })
   trajectoryView.addEventListener('scroll', () => {
     if (state.tab !== 'trajectory') return
@@ -429,6 +431,8 @@ function applyTabVisibility() {
   const chat = state.tab === 'chat'
   el('transcript').classList.toggle('hidden', !chat)
   trajectoryView.classList.toggle('hidden', chat)
+  const questionNav = el('question-nav')
+  if (questionNav !== null) questionNav.classList.toggle('hidden', !chat || questionNav.childElementCount === 0)
   el('tab-chat').classList.toggle('active', chat)
   el('tab-trajectory').classList.toggle('active', !chat)
   el('tab-chat').setAttribute('aria-selected', String(chat))
@@ -670,6 +674,7 @@ function renderTrajectoryRow(item, previousPromptSeq, request) {
   const row = document.createElement('article')
   row.className = `trajectory-row trajectory-${item.kind}`
   if (item.kind === 'context' && item.active) row.classList.add('active')
+  let sideButton
   const role = document.createElement('div')
   role.className = 'trajectory-role'
   role.textContent = trajectoryRoleLabel(item)
@@ -740,15 +745,16 @@ function renderTrajectoryRow(item, previousPromptSeq, request) {
     const content = document.createElement('div')
     content.className = 'trajectory-assistant-content'
     if (item.reasoning !== undefined && item.reasoning !== '') {
-      const details = document.createElement('details')
-      details.className = 'trajectory-thinking'
-      const summary = document.createElement('summary')
-      summary.textContent = '思考（模型输出，不进入请求）'
+      const thinking = document.createElement('div')
+      thinking.className = 'trajectory-thinking'
+      const label = document.createElement('div')
+      label.className = 'trajectory-thinking-title'
+      label.textContent = '思考（模型输出，不进入请求）'
       const reasoning = document.createElement('div')
       reasoning.className = 'reasoning-text markdown'
       reasoning.appendChild(renderMarkdownWithFiles(item.reasoning))
-      details.append(summary, reasoning)
-      content.appendChild(details)
+      thinking.append(label, reasoning)
+      content.appendChild(thinking)
     }
     if (item.text.trim() !== '') {
       const text = document.createElement('div')
@@ -767,7 +773,7 @@ function renderTrajectoryRow(item, previousPromptSeq, request) {
         ? '思考过程'
         : '助手消息'
     body.appendChild(trajectoryFold(summary || '助手消息', content))
-    if (request !== undefined) body.appendChild(createRequestButton(request, 'inline'))
+    if (request !== undefined) sideButton = createRequestButton(request, 'side')
   } else if (item.kind === 'tool') {
     body.appendChild(renderTrajectoryTool(item))
   } else if (item.kind === 'compaction') {
@@ -787,6 +793,10 @@ function renderTrajectoryRow(item, previousPromptSeq, request) {
     body.appendChild(text)
   }
   row.append(role, body)
+  if (sideButton !== undefined) {
+    row.classList.add('has-side')
+    row.appendChild(sideButton)
+  }
   return row
 }
 
@@ -1467,6 +1477,7 @@ function render(view) {
   )
   itemsEl.replaceChildren()
   itemsEl.appendChild(renderChatItems(view.items))
+  renderQuestionNav(view.items)
   for (const seq of openSeqs) {
     const node = itemsEl.querySelector(`details.tool[data-seq="${seq}"]`)
     if (node !== null) node.setAttribute('open', '')
@@ -1562,6 +1573,17 @@ function renderItem(item) {
     if (imagesBlock !== undefined) {
       imagesBlock.classList.add('message-images')
       node.appendChild(imagesBlock)
+    }
+    if (typeof item.startedAt === 'number') {
+      const live = typeof item.endedAt !== 'number' &&
+        state.view?.status?.state === 'running' &&
+        (item.turn === undefined || item.turn === state.view.status.turn)
+      const timing = document.createElement('div')
+      timing.className = `message-timing${live ? ' live' : ''}`
+      timing.dataset.start = String(item.startedAt)
+      if (typeof item.endedAt === 'number') timing.dataset.end = String(item.endedAt)
+      timing.textContent = formatMessageTiming(item, live)
+      node.appendChild(timing)
     }
     node.dataset.seq = String(item.seq)
     return node
@@ -2045,6 +2067,7 @@ function renderEmpty() {
   updateStatusChips()
   renderPlan([])
   renderContext(undefined)
+  renderQuestionNav([])
 }
 
 /* ───────────────────────────── 流式与发送 ───────────────────────────── */
@@ -2999,6 +3022,89 @@ function toolArgumentDescription(args) {
 function truncate(text, limit) {
   const value = String(text ?? '')
   return value.length > limit ? `${value.slice(0, limit)}\n…（已截断 ${value.length - limit} 字符）` : value
+}
+
+function renderQuestionNav(items) {
+  const nav = el('question-nav')
+  nav.replaceChildren()
+  const questions = items.filter((item) => item.kind === 'message' && item.role === 'user')
+  if (questions.length === 0 || state.tab !== 'chat') {
+    nav.classList.add('hidden')
+    if (questions.length === 0) return
+  } else {
+    nav.classList.remove('hidden')
+  }
+  for (const [index, item] of questions.entries()) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'question-nav-item'
+    button.dataset.seq = String(item.seq)
+    const number = document.createElement('span')
+    number.className = 'question-nav-index'
+    number.textContent = String(index + 1)
+    const label = document.createElement('span')
+    label.className = 'question-nav-label'
+    const flat = item.text.replace(/\s+/g, ' ').trim()
+    const imageCount = Array.isArray(item.images) ? item.images.length : 0
+    label.textContent = flat !== '' ? flat : imageCount > 0 ? `[图片 ×${imageCount}]` : '（空消息）'
+    button.title = `${index + 1}. ${label.textContent}`
+    button.append(number, label)
+    if (typeof item.durationMs === 'number') {
+      const time = document.createElement('span')
+      time.className = 'question-nav-time'
+      time.textContent = formatDuration(item.durationMs)
+      button.appendChild(time)
+    }
+    button.addEventListener('click', () => {
+      const target = itemsEl.querySelector(`[data-seq="${item.seq}"]`)
+      if (target !== null) target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+    nav.appendChild(button)
+  }
+  updateQuestionNavActive()
+}
+
+function updateQuestionNavActive() {
+  const nav = el('question-nav')
+  if (nav === null || nav.classList.contains('hidden')) return
+  const buttons = [...nav.querySelectorAll('.question-nav-item')]
+  if (buttons.length === 0) return
+  const cutoff = transcript.getBoundingClientRect().top + 90
+  let active = buttons[0]
+  for (const button of buttons) {
+    const node = itemsEl.querySelector(`[data-seq="${button.dataset.seq}"]`)
+    if (node === null) continue
+    if (node.getBoundingClientRect().top <= cutoff) active = button
+  }
+  for (const button of buttons) button.classList.toggle('active', button === active)
+}
+
+function startTimingTicker() {
+  setInterval(updateLiveTimings, 500)
+}
+
+function updateLiveTimings() {
+  for (const node of document.querySelectorAll('.message-timing.live[data-start]')) {
+    const start = Number(node.dataset.start)
+    if (Number.isFinite(start)) node.textContent = `已用时 ${formatDuration(Math.max(0, Date.now() - start))}`
+  }
+}
+
+function formatMessageTiming(item, live = false) {
+  if (typeof item.durationMs === 'number') return `本轮用时 ${formatDuration(item.durationMs)}`
+  if (typeof item.startedAt === 'number') {
+    return `${live ? '已用时' : '用时'} ${formatDuration(Math.max(0, Date.now() - item.startedAt))}`
+  }
+  return ''
+}
+
+function formatDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '0.0s'
+  if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`
+  const totalSeconds = Math.floor(ms / 1000)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${minutes}m ${String(seconds).padStart(2, '0')}s`
 }
 
 function renderContext(context) {

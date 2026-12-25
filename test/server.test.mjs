@@ -454,9 +454,13 @@ test('server：会话重命名写入日志并更新列表/投影标题', async (
 
     const html = await (await fetch(`${base}/`)).text()
     assert.match(html, /id="rename-dialog"/)
+    assert.match(html, /id="question-nav"/)
     const js = await (await fetch(`${base}/assets/app.js`)).text()
     assert.match(js, /createRequestButton/)
     assert.match(js, /openRenameDialog/)
+    assert.match(js, /renderQuestionNav/)
+    assert.match(js, /formatMessageTiming/)
+    assert.match(js, /trajectory-thinking-title/)
   } finally {
     await server.close()
     await app.close()

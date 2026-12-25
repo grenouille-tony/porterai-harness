@@ -12,6 +12,8 @@
 
 import { ToolFailure, booleanArg, numberArg, stringArg, type ToolDefinition } from '../tools/types.js'
 import { PROMPT_ORDERS, type PromptSection } from '../core/prompt.js'
+import { statSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { JobRegistry } from './jobs.js'
 import type { SubagentRegistry } from './subagent.js'
 import { runWorkflowScript } from './workflow.js'
@@ -151,19 +153,42 @@ export function createMultiTools(deps: MultiToolDeps): ToolDefinition[] {
       properties: {
         command: { type: 'string', description: '要执行的命令（Windows 用 PowerShell 语法）' },
         label: { type: 'string', description: '任务名，便于识别' },
+        workdir: { type: 'string', description: '可选：任务工作目录，相对路径按当前工作目录解析' },
         timeout_ms: { type: 'integer', description: '可选：后台任务超时（毫秒）', minimum: 1 },
+        sandbox_permissions: {
+          type: 'string',
+          enum: ['read-only', 'workspace-write', 'danger-full-access'],
+          description: '可选：只对本次后台命令请求更宽沙箱权限；需要用户审批',
+        },
+        justification: { type: 'string', description: '可选：请求更宽 sandbox_permissions 时的一句话理由' },
       },
       required: ['command'],
       additionalProperties: false,
     },
+    paths: (args) => (typeof args.workdir === 'string' && args.workdir.trim() !== '' ? [args.workdir] : []),
     promptSections: [backgroundPromptSection],
     async execute(args, ctx) {
       const command = stringArg(args, 'command')
       const label = typeof args.label === 'string' && args.label !== '' ? args.label : undefined
       const timeoutMs = args.timeout_ms === undefined ? undefined : numberArg(args, 'timeout_ms')
+      let workdir = ctx.cwd
+      if (args.workdir !== undefined) {
+        if (typeof args.workdir !== 'string' || args.workdir.trim() === '') {
+          throw new ToolFailure('INVALID_ARGS', 'workdir 必须是非空字符串', 'InvalidArgsError')
+        }
+        workdir = resolve(ctx.cwd, args.workdir.trim())
+        try {
+          if (!statSync(workdir).isDirectory()) {
+            throw new ToolFailure('INVALID_ARGS', `workdir 不是目录：${workdir}`, 'InvalidArgsError')
+          }
+        } catch (error) {
+          if (error instanceof ToolFailure) throw error
+          throw new ToolFailure('INVALID_ARGS', `workdir 不存在或不可访问：${workdir}`, 'InvalidArgsError')
+        }
+      }
       const job = deps.jobs.startCommand({
         command,
-        cwd: ctx.cwd,
+        cwd: workdir,
         ...(label === undefined ? {} : { label }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
       })

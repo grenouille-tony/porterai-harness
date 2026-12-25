@@ -30,9 +30,7 @@ export interface SpillRequest {
 }
 
 export function spillText(request: SpillRequest): SpillRef {
-  const targetDir = join(request.dir, sanitize(request.sessionId))
-  mkdirSync(targetDir, { recursive: true })
-  const file = join(targetDir, `${sanitize(request.callId)}.txt`)
+  const file = spillFilePath(request)
   writeFileSync(file, request.text, 'utf8')
   const rel = relative(request.cwd, file)
   const inside = rel !== '' && !rel.startsWith('..') && !rel.startsWith('/') && !rel.startsWith('\\')
@@ -42,6 +40,16 @@ export function spillText(request: SpillRequest): SpillRef {
     bytes: Buffer.byteLength(request.text, 'utf8'),
     hint: `完整内容已落盘（${locator}）。用 read_file 读取它，或用 grep 在该文件里搜索。`,
   }
+}
+
+/** Resolve the stable spill file path for one tool call; creates its directory. */
+export function spillFilePath(
+  request: Pick<SpillRequest, 'dir' | 'sessionId' | 'callId'>,
+  suffix = '',
+): string {
+  const targetDir = join(request.dir, sanitize(request.sessionId))
+  mkdirSync(targetDir, { recursive: true })
+  return join(targetDir, `${sanitize(request.callId)}${suffix}.txt`)
 }
 
 /** 文件名只能是安全片段：callId 来自模型，不可信。 */

@@ -368,6 +368,7 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
               mode: options.sandbox,
               observations: options.observations,
               signal,
+              callId: exec.call.id,
             })
           },
         })

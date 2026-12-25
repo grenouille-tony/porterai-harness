@@ -62,9 +62,65 @@ test('沙箱审批：工作区外路径不再是硬拒绝，而是请求一次�
     assert.equal(commandInside.kind, 'allow')
     const traversal = await policy(execFor(runCmdTool, { command: 'cd ..' }, dir), allow)
     assert.equal(traversal.kind, 'ask')
+    const workdirOutside = await policy(
+      execFor(runCmdTool, { command: 'echo hi', workdir: outside }, dir),
+      allow,
+    )
+    assert.equal(workdirOutside.kind, 'ask')
+    assert.match(workdirOutside.reason, /工作目录之外/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
     rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test('沙箱审批：Select-String 的 -Pattern 正则不算工作区外路径', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'porterai-approval-'))
+  try {
+    const policy = sandboxPolicy('workspace-write', dir)
+    const result = await policy(
+      execFor(runCmdTool, {
+        command: 'Select-String -Path docs\\http-api.md -Pattern "/api/sessions|重命名|轨迹"',
+      }, dir),
+      allow,
+    )
+    assert.equal(result.kind, 'allow')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('沙箱审批：命令可以请求一次性提升 sandbox_permissions', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'porterai-approval-'))
+  try {
+    const policy = sandboxPolicy('workspace-write', dir)
+    const escalated = await policy(
+      execFor(runCmdTool, {
+        command: 'echo hi',
+        sandbox_permissions: 'danger-full-access',
+        justification: '需要访问工作区外的测试文件',
+      }, dir),
+      allow,
+    )
+    assert.equal(escalated.kind, 'ask')
+    assert.match(escalated.reason, /danger-full-access/)
+    assert.match(escalated.reason, /当前这一次调用有效/)
+
+    const missingReason = await policy(
+      execFor(runCmdTool, { command: 'echo hi', sandbox_permissions: 'danger-full-access' }, dir),
+      allow,
+    )
+    assert.equal(missingReason.kind, 'deny')
+    assert.match(missingReason.reason, /justification/)
+
+    const narrower = await policy(
+      execFor(runCmdTool, { command: 'echo hi', sandbox_permissions: 'read-only' }, dir),
+      allow,
+    )
+    assert.equal(narrower.kind, 'deny')
+    assert.match(narrower.reason, /更窄/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 

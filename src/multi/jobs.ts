@@ -25,6 +25,8 @@ export interface JobRecord {
   notified: boolean
   /** 只对 command 任务有意义 */
   exitCode?: number | null
+  /** 命令输出被截断时，完整原始输出文件路径 */
+  spillPath?: string
 }
 
 export interface JobStartOptions {
@@ -38,6 +40,7 @@ export interface CommandJobOptions {
   cwd: string
   timeoutMs?: number
   env?: Record<string, string>
+  spillPath?: string
 }
 
 export class JobRegistry {
@@ -86,7 +89,8 @@ export class JobRegistry {
   }
 
   startCommand(options: CommandJobOptions): JobRecord {
-    const record = this.start({
+    let record: JobRecord
+    record = this.start({
       label: options.label ?? `命令：${options.command.slice(0, 60)}`,
       run: async (signal) => {
         const result = await runShell({
@@ -95,8 +99,14 @@ export class JobRegistry {
           signal,
           ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
           ...(options.env === undefined ? {} : { env: options.env }),
+          ...(options.spillPath === undefined ? {} : { spillPath: options.spillPath }),
+          onOutput: (text) => {
+            record.output += text
+            if (record.output.length > 20_000) record.output = record.output.slice(record.output.length - 20_000)
+          },
         })
         record.exitCode = result.code
+        if (result.spillPath !== undefined) record.spillPath = result.spillPath
         if (result.aborted) throw new Error('后台任务已取消')
         if (result.timedOut) throw new Error(`后台任务超时：\n${result.output}`)
         if (result.code === null) throw new Error(result.output)

@@ -28,6 +28,38 @@ export function sandboxPolicy(mode: SandboxMode, cwd: string): PreHook {
       code: TOOL_ERRORS.APPROVAL_REQUIRED,
       reason: `${reason} 批准后仅对当前这一次调用有效，不会修改会话沙箱。`,
     })
+    const commandTool = exec.tool.name === 'run_cmd' || exec.tool.name === 'bg_task'
+    const requestedMode = commandTool && typeof exec.args.sandbox_permissions === 'string'
+      ? exec.args.sandbox_permissions
+      : undefined
+    if (requestedMode !== undefined) {
+      if (requestedMode !== 'read-only' && requestedMode !== 'workspace-write' && requestedMode !== 'danger-full-access') {
+        return {
+          kind: 'deny',
+          code: TOOL_ERRORS.INVALID_ARGS,
+          reason: `未知 sandbox_permissions：${requestedMode}。可选值：read-only / workspace-write / danger-full-access。`,
+        }
+      }
+      const rank = { 'read-only': 0, 'workspace-write': 1, 'danger-full-access': 2 } as const
+      if (rank[requestedMode] < rank[mode]) {
+        return {
+          kind: 'deny',
+          code: TOOL_ERRORS.INVALID_ARGS,
+          reason: `本次命令请求的 sandbox_permissions=${requestedMode} 比当前沙箱 ${mode} 更窄；PorterAI 不支持在单次命令中缩小沙箱。`,
+        }
+      }
+      if (rank[requestedMode] > rank[mode]) {
+        const justification = String(exec.args.justification ?? '').trim()
+        if (justification === '') {
+          return {
+            kind: 'deny',
+            code: TOOL_ERRORS.INVALID_ARGS,
+            reason: '提升 sandbox_permissions 必须同时提供非空的 justification。',
+          }
+        }
+        pending = ask(`本次命令请求将沙箱提升到 ${requestedMode}：${justification}`)
+      }
+    }
     // 命令类工具没有静态路径可检查，但它们整体被视为"写入"（read-only 下拒绝）。
     if (mode === 'read-only' && exec.tool.mutating === true && (exec.tool.paths?.(exec.args) ?? []).length === 0) {
       pending = ask(
@@ -74,6 +106,10 @@ export function sandboxPolicy(mode: SandboxMode, cwd: string): PreHook {
  */
 function outsideCommandPath(command: string, cwd: string): string | undefined {
   const candidates = new Set<string>()
+  const scanned = command.replace(
+    /(?:^|\s)(?:-Pattern|-Include|-Exclude|-Filter|--pattern|--include|--exclude)\s+(?:"[^"]*"|'[^']*'|[^\s]+)/gi,
+    ' ',
+  )
   const patterns = [
     /\b[A-Za-z]:[\\/][^\s"'`|&;<>()]*/g,
     /\b\\\\[^\s"'`|&;<>()]+/g,
@@ -82,7 +118,7 @@ function outsideCommandPath(command: string, cwd: string): string | undefined {
     /(?:^|[\s"'=])(\/[^\s"'`|&;<>()]*\/[^\s"'`|&;<>()]*)/g,
   ]
   for (const pattern of patterns) {
-    for (const match of command.matchAll(pattern)) {
+    for (const match of scanned.matchAll(pattern)) {
       let candidate = match[1] ?? match[0]
       candidate = candidate.replace(/^[\s"'=]+/, '')
       const withoutPunctuation = candidate.replace(/[.,;:]+$/, '')
@@ -219,6 +255,9 @@ export function spillPolicy(options: SpillPolicyOptions): PostHook {
   return async (exec, outcome, next) => {
     if (outcome.isError || outcome.content.length <= options.maxChars) return next()
     const preview = outcome.content.slice(0, options.previewChars ?? 1_500)
+    const fullOutputPath = typeof outcome.metadata?.fullOutputPath === 'string'
+      ? outcome.metadata.fullOutputPath
+      : undefined
     const ref = spillText({
       cwd: options.cwd,
       dir: options.dir,
@@ -230,7 +269,9 @@ export function spillPolicy(options: SpillPolicyOptions): PostHook {
       kind: 'accept',
       content:
         `[输出过大，已落盘] 原始 ${ref.bytes} 字节（${outcome.content.length} 字符），超过阈值 ${options.maxChars}。\n` +
-        `${ref.hint}\n\n—— 以下为前 ${preview.length} 字符 ——\n${preview}`,
+        `${ref.hint}\n` +
+        `${fullOutputPath === undefined ? '' : `完整原始输出：${fullOutputPath}\n`}` +
+        `\n—— 以下为前 ${preview.length} 字符 ——\n${preview}`,
     }
   }
 }

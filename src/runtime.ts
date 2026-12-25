@@ -323,6 +323,7 @@ export class SessionRuntime {
       ...(this.goal === undefined ? {} : { goal: this.goal }),
       ...(this.app.webSearch === undefined ? {} : { webSearch: this.app.webSearch }),
       web: this.app.web,
+      ...(this.jobs === undefined ? {} : { jobs: this.jobs }),
       ...(latestUserQuestion === undefined ? {} : { latestUserQuestion }),
       // 子代理不能直接问用户：不给 askUser，工具会返回 DELEGATED_CALLER。
       ...(this.depth === 0

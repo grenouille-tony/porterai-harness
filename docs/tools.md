@@ -136,14 +136,24 @@
 ### `run_cmd`
 
 ```json
-{ "command": "npm test", "timeout_ms": 60000 }
+{
+  "command": "npm test",
+  "description": "Run the full test suite",
+  "workdir": ".",
+  "timeout_ms": 60000
+}
 ```
 
 - Windows：优先 `pwsh`，回退 `powershell.exe`；其它平台 `bash -lc`；
-- 返回退出码、stdout+stderr、耗时；
-- 超时/取消会杀**进程树**；
+- 每次调用都是新进程；`workdir` 只影响本次命令，不改变会话 cwd；
+- 返回退出码、stdout/stderr（stderr 以 `[stderr]` 分段）和耗时；
+- 输出超过上限时保留**尾部**；若有完整输出文件，会返回 `[输出已截断，完整输出：…]`；
+- 前台命令在 `toolTimeoutMs` 内未结束时，会继续作为后台 job 运行并返回 job id；
+- `run_in_background=true` 可立即启动后台任务；超时/取消会杀**进程树**；
+- 只对本次命令请求更宽权限时，可同时传 `sandbox_permissions` 和 `justification`，需要用户审批；
+  请求更窄的模式会被拒绝，且不会改变会话 sandbox；
 - 危险命令硬拒绝；敏感命令转审批（见 [安全](security.md)）；
-- 输出上限 256KB，超出截断（并可由 post 策略落盘）。
+- 输出上限约 256KB（按 stdout/stderr 分别保留尾部），完整内容可落盘。
 - 唯一正确工具名是 `run_cmd`；如果模型调用 `run_command`、`bash`、`pwsh` 等不存在的名字，
   流水线会返回最接近的可用工具建议，不会执行命令；
 - 同一工具 + 相同参数连续重复 3/5/8 次时，会在工具结果后注入“重复调用提醒”，要求检查上次结果
@@ -153,7 +163,7 @@
 
 | 工具 | 参数 | 说明 |
 |---|---|---|
-| `bg_task` | `command`、`label?`、`timeout_ms?` | 后台执行命令，立即返回 job id |
+| `bg_task` | `command`、`label?`、`workdir?`、`timeout_ms?` | 后台执行命令，立即返回 job id |
 | `job_list` | — | 列出任务状态 |
 | `job_output` | `id`、`wait?`、`timeout_ms?` | 读取输出；可等待（默认 30s） |
 | `job_kill` | `id` | 终止任务（杀进程树） |

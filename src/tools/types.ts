@@ -19,6 +19,7 @@ import type { Observations } from '../security/observation.js'
 import type { SandboxMode } from '../security/sandbox.js'
 import type { WebSearchProvider } from '../web/types.js'
 import type { WebService } from '../web/service.js'
+import type { JobRegistry } from '../multi/jobs.js'
 
 export class ToolFailure extends Error {
   readonly code: string
@@ -74,6 +75,10 @@ export interface ToolContext {
   web?: WebService
   /** 当前轮最近的用户任务，供搜索等工具作为原始问题上下文 */
   latestUserQuestion?: string
+  /** 当前工具调用 id，供工具生成稳定的落盘文件名 */
+  callId?: string
+  /** 会话级后台任务注册表；run_cmd 可用于超时转后台任务 */
+  jobs?: JobRegistry
   /**
    * 向用户提问并等人回答（仅在根会话提供；子代理不提供 = 不能直接问用户）。
    * 通道缺失、超时、取消都在返回值里表达，不抛异常。

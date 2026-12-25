@@ -837,7 +837,8 @@ function renderTrajectoryTool(item) {
   }
   const args = document.createElement('span')
   args.className = 'trajectory-tool-args'
-  args.textContent = compactArgs(item.args)
+  const description = toolArgumentDescription(item.args)
+  args.textContent = description === '' ? compactArgs(item.args) : `${description} · ${compactArgs(item.args)}`
   summary.append(name, meta, args)
   details.appendChild(summary)
   const body = document.createElement('div')
@@ -1666,7 +1667,8 @@ function renderTool(item) {
 
   const args = document.createElement('span')
   args.className = 'tool-args'
-  args.textContent = compactArgs(item.args)
+  const description = toolArgumentDescription(item.args)
+  args.textContent = description === '' ? compactArgs(item.args) : `${description} · ${compactArgs(item.args)}`
 
   summary.append(icon, name, meta, args)
   details.appendChild(summary)
@@ -2981,6 +2983,17 @@ function compactArgs(args) {
   if (!args) return ''
   const flat = String(args).replace(/\s+/g, ' ').trim()
   return flat.length > 100 ? `${flat.slice(0, 100)}…` : flat
+}
+
+function toolArgumentDescription(args) {
+  try {
+    const parsed = JSON.parse(String(args))
+    return parsed !== null && typeof parsed === 'object' && typeof parsed.description === 'string'
+      ? parsed.description.trim()
+      : ''
+  } catch {
+    return ''
+  }
 }
 
 function truncate(text, limit) {

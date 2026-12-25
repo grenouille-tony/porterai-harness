@@ -92,6 +92,9 @@
   错误消息区分“流式响应中断”和普通连接失败。
 - 工具调用卫生：未知工具错误会给出最接近的可用工具建议（例如 `run_command → run_cmd`）；
   shell 提示明确要求使用 `run_cmd`；同一工具/参数连续重复 3/5/8 次时注入模型可见的重复调用提醒。
+- Shell 工具增强：`run_cmd` 支持 `description`、`workdir`、后台任务和前台超时转 job；stdout/stderr
+  分段并保留输出尾部，完整输出落盘；`run_cmd`/`bg_task` 支持一次性 `sandbox_permissions` +
+  `justification` 审批；修复 `Select-String -Pattern` 正则被误判为工作区外路径的问题。
 
 ### Fixed
 

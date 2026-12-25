@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PorterAI } from '../dist/app.js'
+import { TimeContext } from '../dist/core/context.js'
 import { getRequestDetail } from '../dist/core/requests.js'
 import { project } from '../dist/core/projection.js'
 import { createScriptedAdapter } from '../dist/llm/mock.js'
@@ -94,6 +95,46 @@ test('上下文：项目说明移除后追加空快照', async () => {
       assert.equal(runtime.session.events.filter((event) => event.type === 'system/message').length, 1)
     } finally {
       await runtime.close()
+    }
+  } finally {
+    await app.close()
+    cleanup()
+  }
+})
+
+test('时间上下文：seed 后按距上次采样的间隔输出，不再当成第一次采样', () => {
+  const timeContext = new TimeContext(1000)
+  timeContext.seed(10_000)
+  assert.equal(timeContext.render({ turn: 2, step: 1 }, 10_500), undefined)
+  const text = timeContext.render({ turn: 2, step: 1 }, 12_500)
+  assert.match(text, /Elapsed since the preceding sample: 2500ms/)
+  assert.equal(text.includes('第一次采样'), false)
+})
+
+test('时间上下文：重开会话后不把已有时间采样当成第一次采样', async () => {
+  const { config, cleanup } = makeConfig()
+  const app = await PorterAI.create(config, {
+    adapterFactory: () => createScriptedAdapter([
+      { text: 'first', toolCalls: [] },
+      { text: 'second', toolCalls: [] },
+    ]),
+    skipMcp: true,
+  })
+  try {
+    const runtime = await app.createSession()
+    const id = runtime.id
+    await runtime.run('first')
+    await runtime.close()
+    const reopened = await app.openSession(id)
+    try {
+      await reopened.run('second')
+      const samples = reopened.session.events.filter(
+        (event) => event.type === 'user/message' && event.data.source === 'time-context',
+      )
+      assert.equal(samples.length, 1)
+      assert.match(samples[0].data.text, /Time sampled while preparing turn 1, step 1/)
+    } finally {
+      await reopened.close()
     }
   } finally {
     await app.close()

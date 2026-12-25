@@ -117,6 +117,7 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
   const { session } = options
   const hooks = options.hooks ?? {}
   const timeContext = options.timeContext ?? new TimeContext()
+  timeContext.seed(lastTimeSampleAt(session))
   const record = <T extends SessionEventType>(type: T, data: SessionEventMap[T]): SessionEvent =>
     session.append(type, data)
 
@@ -458,6 +459,15 @@ function requestIdentity(model: string): { provider: string; model: string } {
   const separator = model.indexOf(':')
   if (separator <= 0) return { provider: '', model }
   return { provider: model.slice(0, separator), model: model.slice(separator + 1) }
+}
+
+/** 取上次时间采样时间；旧日志没有采样事件时退回最后一条事件时间。 */
+function lastTimeSampleAt(session: SessionLog): number | undefined {
+  for (let index = session.events.length - 1; index >= 0; index -= 1) {
+    const event = session.events[index]
+    if (event?.type === 'user/message' && event.data.source === 'time-context') return event.time
+  }
+  return session.events.at(-1)?.time
 }
 
 function canonicalJson(value: unknown): string {

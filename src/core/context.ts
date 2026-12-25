@@ -72,6 +72,12 @@ export class TimeContext {
 
   constructor(private readonly refreshIntervalMs = DEFAULT_TIME_REFRESH_MS) {}
 
+  /** 会话重开/应用重启后恢复上次采样时间；已有内存采样状态时不覆盖。 */
+  seed(timestamp: number | undefined): void {
+    if (this.lastSampledAt !== undefined) return
+    if (timestamp !== undefined && Number.isFinite(timestamp)) this.lastSampledAt = timestamp
+  }
+
   /** 到刷新间隔时返回一条采样文本；否则返回 undefined，不进入历史。 */
   render(facts: TimeFacts, now: number = Date.now()): string | undefined {
     if (

@@ -243,6 +243,26 @@
       </div>
     </dialog>
 
+    <dialog class="dialog" id="rename-dialog">
+      <form method="dialog" class="dialog-body" id="rename-form">
+        <div class="dialog-kicker">会话</div>
+        <h2>重命名会话</h2>
+        <input
+          class="rename-input"
+          id="rename-input"
+          type="text"
+          maxlength="120"
+          placeholder="输入会话名称；留空恢复自动标题"
+          aria-label="会话名称"
+        >
+        <div class="dialog-actions">
+          <button class="ghost" id="rename-close" type="button">取消</button>
+          <button class="primary" id="rename-save" type="button">保存</button>
+        </div>
+        <p class="dialog-foot">重命名以 `session/renamed` 事件追加到会话日志，不改写已有历史。</p>
+      </form>
+    </dialog>
+
     <div class="toasts" id="toasts"></div>
     <script type="module" src="/assets/app.js"></script>
   </body>

@@ -587,6 +587,30 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
       const id = decodeURIComponent(match[1] ?? '')
       const suffix = match[2] ?? ''
 
+      if (req.method === 'POST' && suffix === '/rename') {
+        const body = await readJson<{ title?: unknown }>(req)
+        if (typeof body.title !== 'string') throw new HttpError(400, 'title 必须是字符串')
+        const title = body.title.trim().replace(/\s+/g, ' ')
+        if (title.length > 120) throw new HttpError(400, '会话名称不能超过 120 个字符')
+        const managed = sessions.get(id)
+        if (managed !== undefined) {
+          managed.lastUsed = Date.now()
+          scheduleIdleClose(managed)
+          managed.runtime.session.append('session/renamed', { title })
+          sendJson(res, 200, { ok: true, id, title: managed.runtime.session.title() })
+          return
+        }
+        if (!app.store.exists(id)) throw new HttpError(404, `会话不存在：${id}`)
+        const opened = app.store.open(id)
+        try {
+          opened.session.append('session/renamed', { title })
+          sendJson(res, 200, { ok: true, id, title: opened.session.title() })
+        } finally {
+          opened.file.close()
+        }
+        return
+      }
+
       if (req.method === 'GET' && suffix === '') {
         const runtime = await getRuntime(id)
         sendJson(res, 200, view(runtime))

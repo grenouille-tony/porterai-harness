@@ -262,8 +262,15 @@ export class SessionLog {
     return undefined
   }
 
-  /** 会话标题 = 第一条真实用户消息（截断）。UI 与 `sessions` 命令共用。 */
+  /** 会话标题 = 最近一次手动重命名；没有（或清空）时回退到第一条真实用户消息。 */
   title(): string {
+    for (let index = this.log.length - 1; index >= 0; index -= 1) {
+      const event = this.log[index]
+      if (event?.type !== 'session/renamed') continue
+      const renamed = event.data.title.trim()
+      if (renamed !== '') return renamed.length > 72 ? `${renamed.slice(0, 72)}…` : renamed
+      break
+    }
     for (const event of this.log) {
       if (event.type === 'user/message' && event.data.source === 'user') {
         const flat = event.data.text.replace(/\s+/g, ' ').trim()

@@ -92,6 +92,8 @@ export interface RequestEventData {
 export interface SessionEventMap {
   'turn/start': { turn: number }
   'turn/end': { turn: number; reason: TurnEndReason }
+  /** 用户自定义会话名称（log-only；空字符串表示恢复自动标题） */
+  'session/renamed': { title: string }
   'step/start': { turn: number; step: number }
   'step/end': { turn: number; step: number }
   'system/message': {
@@ -216,6 +218,8 @@ export function describeEvent(event: SessionEvent): string {
       return `request/header · ${event.data.header.provider}:${event.data.header.model} · ${event.data.header.tools.length} tools · ${event.data.reason}`
     case 'request':
       return `request ${event.data.requestId} · turn ${event.data.turn} step ${event.data.step}`
+    case 'session/renamed':
+      return event.data.title === '' ? '恢复自动会话名称' : `重命名会话：${preview(event.data.title, 60)}`
     case 'tool/call':
       return `→ ${event.data.name} ${preview(event.data.args, 40)}`
     case 'tool/result': {

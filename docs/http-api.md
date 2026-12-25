@@ -77,6 +77,7 @@ Authorization: Bearer <token>
 | POST | `/api/sessions/:id/messages` | `{ "text": "...", "images"?: [...] }` → 202 |
 | POST | `/api/sessions/:id/cancel` | 取消当前轮 |
 | POST | `/api/sessions/:id/close` | 关闭运行时、释放文件锁 |
+| POST | `/api/sessions/:id/rename` | `{ "title": "..." }` 重命名会话（空字符串恢复自动标题） |
 | GET | `/api/approvals` | 待审批列表 |
 | POST | `/api/approvals/:id` | `{ "approved": true }` |
 | GET | `/api/questions` | 待回答的提问列表（`ask_user_question`） |

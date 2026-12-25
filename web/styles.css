@@ -240,15 +240,58 @@ a:focus-visible {
 
 .session-item {
   display: flex;
-  align-items: flex-start;
-  gap: 9px;
+  align-items: stretch;
+  gap: 0;
   width: 100%;
-  padding: 9px 10px;
+  padding: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
   transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.session-open {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  padding: 9px 6px 9px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-rename-btn {
+  flex: none;
+  width: 26px;
+  margin: 5px 4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 13px;
+  line-height: 26px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.session-item:hover .session-rename-btn,
+.session-item.active .session-rename-btn,
+.session-rename-btn:focus-visible {
+  opacity: 1;
+}
+
+.session-rename-btn:hover {
+  color: var(--text);
+  background: var(--surface-2);
 }
 
 .session-item:hover {
@@ -2902,4 +2945,38 @@ details.request-message[open] > .request-message-summary::before {
   font-size: 11px;
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+.rename-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--code-bg, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.rename-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(94, 234, 212, 0.08);
+}
+
+.trajectory-request-button.inline {
+  width: auto;
+  margin-top: 6px;
+  padding: 2px 0;
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+.trajectory-request-button.inline:hover {
+  opacity: 1;
+}
+
+.trajectory-request-button.inline .trajectory-request-meta {
+  display: none;
 }

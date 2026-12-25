@@ -145,6 +145,16 @@ test('会话：计划只属于最近一轮，新的一轮不沿用上一轮旧�
   assert.deepEqual(session.todos().map((todo) => todo.content), ['新计划'])
 })
 
+test('会话：重命名写入日志并覆盖标题，空名称恢复自动标题', () => {
+  const session = SessionLog.create('s-rename')
+  session.append('user/message', { text: '原始任务', source: 'user' })
+  assert.equal(session.title(), '原始任务')
+  session.append('session/renamed', { title: '我的会话' })
+  assert.equal(session.title(), '我的会话')
+  session.append('session/renamed', { title: '' })
+  assert.equal(session.title(), '原始任务')
+})
+
 test('仓库：list 跳过子代理、audit 报告未闭合 turn', () => {
   const root = tempRoot()
   const store = new SessionStore(root, { fsync: false })

@@ -10,6 +10,9 @@
 - Web UI：聊天、轨迹与请求详情里的图片支持点击放大预览（图片弹窗支持关闭按钮、Esc 与点击遮罩关闭）；
   顶栏新增「上下文已用百分比」chip（按最近一次请求输入 token / 配置的上下文预算计算，超 80%/95% 变色）；
   `npm start` / `porterai start` 通过页面心跳与 SSE 检测已有浏览器页面在线时跳过自动打开新标签页。
+- Web UI / 会话：轨迹页把「查看本次完整输入」并入对应助手消息，不再单独占一行；会话列表支持
+  重命名（侧栏 ✎ 按钮 + 弹窗，写入 `session/renamed` log-only 事件，`POST /api/sessions/:id/rename`），
+  留空可恢复自动标题，不改写历史日志。
 - Web UI / 聊天：输入框支持直接粘贴图片（PNG/JPEG/WebP/GIF，最多 4 张、每张 5MB），
   带缩略图预览与移除；`POST /api/sessions/:id/messages` 支持 `images`，图片随 `user/message`
   进入模型历史（OpenAI `image_url`），并在聊天区与请求详情中展示。

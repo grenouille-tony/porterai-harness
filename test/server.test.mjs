@@ -416,3 +416,50 @@ test('server：浏览器在线检测（presence）与图片预览/上下文 UI �
     cleanup()
   }
 })
+
+test('server：会话重命名写入日志并更新列表/投影标题', async () => {
+  const { config, cleanup } = makeConfig()
+  config.server = { host: '127.0.0.1', port: 0 }
+  const app = await PorterAI.create(config, { adapterFactory: () => createMockAdapter(), skipMcp: true })
+  const server = await startServer(app, { port: 0, idleReleaseMs: 0 })
+  const base = `http://127.0.0.1:${server.port}`
+  try {
+    const created = await (await fetch(`${base}/api/sessions`, { method: 'POST' })).json()
+    const renameUrl = `${base}/api/sessions/${created.id}/rename`
+    const headers = { 'content-type': 'application/json' }
+    const renamed = await fetch(renameUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ title: '  我的  会话  ' }),
+    })
+    assert.equal(renamed.status, 200)
+    assert.equal((await renamed.json()).title, '我的 会话')
+
+    const list = await (await fetch(`${base}/api/sessions`)).json()
+    assert.equal(list.sessions.find((session) => session.id === created.id).title, '我的 会话')
+    const view = await (await fetch(`${base}/api/sessions/${created.id}`)).json()
+    assert.equal(view.session.title, '我的 会话')
+    const events = (await (await fetch(`${base}/api/sessions/${created.id}/events`)).json()).events
+    assert.ok(events.some((event) => event.type === 'session/renamed'))
+
+    const tooLong = await fetch(renameUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ title: 'x'.repeat(121) }),
+    })
+    assert.equal(tooLong.status, 400)
+    const reset = await fetch(renameUrl, { method: 'POST', headers, body: JSON.stringify({ title: '' }) })
+    assert.equal(reset.status, 200)
+    assert.equal((await reset.json()).title, '（未命名会话）')
+
+    const html = await (await fetch(`${base}/`)).text()
+    assert.match(html, /id="rename-dialog"/)
+    const js = await (await fetch(`${base}/assets/app.js`)).text()
+    assert.match(js, /createRequestButton/)
+    assert.match(js, /openRenameDialog/)
+  } finally {
+    await server.close()
+    await app.close()
+    cleanup()
+  }
+})

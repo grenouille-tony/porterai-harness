@@ -93,6 +93,7 @@ const state = {
   trajectoryRequest: 0,
   promptDialog: null,
   attachments: [],
+  renameSessionId: null,
 }
 
 const THEME_KEY = 'porterai.theme'
@@ -234,6 +235,15 @@ function bindEvents() {
   el('request-copy').addEventListener('click', () => void copyRequestDialog())
   el('file-dialog-close').addEventListener('click', () => el('file-dialog').close())
   el('image-dialog-close').addEventListener('click', () => el('image-dialog').close())
+  el('rename-close').addEventListener('click', () => el('rename-dialog').close())
+  el('rename-save').addEventListener('click', () => void saveRename())
+  el('rename-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    void saveRename()
+  })
+  el('rename-dialog').addEventListener('close', () => {
+    state.renameSessionId = null
+  })
   el('changes-close').addEventListener('click', () => el('changes-dialog').close())
   for (const dialog of document.querySelectorAll('dialog:not(#approval-dialog):not(#question-dialog)')) {
     dialog.addEventListener('click', (event) => {
@@ -614,8 +624,24 @@ function renderTrajectory({ keepScroll = false, prepend = null } = {}) {
   } else {
     const ordered = [...items].sort((a, b) => a.seq - b.seq)
     const promptSeqs = ordered.filter((item) => item.kind === 'prompt').map((item) => item.seq)
+    const requestsByStep = new Map()
+    const assistantSteps = new Set()
+    for (const item of ordered) {
+      if (item.turn === null || item.step === null) continue
+      const key = `${item.turn}:${item.step}`
+      if (item.kind === 'request') requestsByStep.set(key, item)
+      else if (item.kind === 'assistant') assistantSteps.add(key)
+    }
+    const attachedRequestSeqs = new Set()
+    const requestByAssistantStep = new Map()
+    for (const [key, request] of requestsByStep) {
+      if (!assistantSteps.has(key)) continue
+      attachedRequestSeqs.add(request.seq)
+      requestByAssistantStep.set(key, request)
+    }
     let lastTurn = null
     for (const item of ordered) {
+      if (item.kind === 'request' && attachedRequestSeqs.has(item.seq)) continue
       if (item.turn !== null && item.turn !== lastTurn) {
         lastTurn = item.turn
         const turn = document.createElement('div')
@@ -627,7 +653,10 @@ function renderTrajectory({ keepScroll = false, prepend = null } = {}) {
         item.kind === 'prompt'
           ? item.previousSeq ?? promptSeqs[promptSeqs.indexOf(item.seq) - 1] ?? null
           : null
-      trajectoryItemsEl.appendChild(renderTrajectoryRow(item, previousPromptSeq))
+      const request = item.kind === 'assistant' && item.turn !== null && item.step !== null
+        ? requestByAssistantStep.get(`${item.turn}:${item.step}`)
+        : undefined
+      trajectoryItemsEl.appendChild(renderTrajectoryRow(item, previousPromptSeq, request))
     }
   }
   if (prepend !== null) {
@@ -637,7 +666,7 @@ function renderTrajectory({ keepScroll = false, prepend = null } = {}) {
   }
 }
 
-function renderTrajectoryRow(item, previousPromptSeq) {
+function renderTrajectoryRow(item, previousPromptSeq, request) {
   const row = document.createElement('article')
   row.className = `trajectory-row trajectory-${item.kind}`
   if (item.kind === 'context' && item.active) row.classList.add('active')
@@ -654,20 +683,7 @@ function renderTrajectoryRow(item, previousPromptSeq) {
   }
 
   if (item.kind === 'request') {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'trajectory-request-button'
-    const title = document.createElement('span')
-    title.textContent = '查看本次完整输入'
-    const meta = document.createElement('span')
-    meta.className = 'trajectory-request-meta'
-    meta.textContent = item.requestId
-    const hint = document.createElement('span')
-    hint.className = 'trajectory-request-hint'
-    hint.textContent = '查看 →'
-    button.append(title, meta, hint)
-    button.addEventListener('click', () => void openRequestDialog(item.requestId))
-    body.appendChild(button)
+    body.appendChild(createRequestButton(item))
   } else if (item.kind === 'prompt') {
     const button = document.createElement('button')
     button.type = 'button'
@@ -751,6 +767,7 @@ function renderTrajectoryRow(item, previousPromptSeq) {
         ? '思考过程'
         : '助手消息'
     body.appendChild(trajectoryFold(summary || '助手消息', content))
+    if (request !== undefined) body.appendChild(createRequestButton(request, 'inline'))
   } else if (item.kind === 'tool') {
     body.appendChild(renderTrajectoryTool(item))
   } else if (item.kind === 'compaction') {
@@ -771,6 +788,23 @@ function renderTrajectoryRow(item, previousPromptSeq) {
   }
   row.append(role, body)
   return row
+}
+
+function createRequestButton(item, extraClass = '') {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = `trajectory-request-button${extraClass === '' ? '' : ` ${extraClass}`}`
+  const title = document.createElement('span')
+  title.textContent = '查看本次完整输入'
+  const meta = document.createElement('span')
+  meta.className = 'trajectory-request-meta'
+  meta.textContent = item.requestId
+  const hint = document.createElement('span')
+  hint.className = 'trajectory-request-hint'
+  hint.textContent = '查看 →'
+  button.append(title, meta, hint)
+  button.addEventListener('click', () => void openRequestDialog(item.requestId))
+  return button
 }
 
 function trajectoryFold(summaryText, content) {
@@ -1909,9 +1943,11 @@ function renderSessions() {
     return
   }
   for (const session of state.sessions) {
+    const item = document.createElement('div')
+    item.className = `session-item${session.id === state.sessionId ? ' active' : ''}`
     const button = document.createElement('button')
     button.type = 'button'
-    button.className = `session-item${session.id === state.sessionId ? ' active' : ''}`
+    button.className = 'session-open'
     const dot = document.createElement('span')
     dot.className = `dot ${session.lastStatus}`
     const text = document.createElement('span')
@@ -1925,7 +1961,57 @@ function renderSessions() {
     text.append(title, meta)
     button.append(dot, text)
     button.addEventListener('click', () => void openSession(session.id))
-    container.appendChild(button)
+    const rename = document.createElement('button')
+    rename.type = 'button'
+    rename.className = 'session-rename-btn'
+    rename.title = '重命名会话'
+    rename.setAttribute('aria-label', `重命名会话 ${session.title}`)
+    rename.textContent = '✎'
+    rename.addEventListener('click', (event) => {
+      event.stopPropagation()
+      openRenameDialog(session)
+    })
+    item.append(button, rename)
+    container.appendChild(item)
+  }
+}
+
+function openRenameDialog(session) {
+  state.renameSessionId = session.id
+  const input = el('rename-input')
+  input.value = session.title === '（未命名会话）' ? '' : session.title
+  el('rename-dialog').showModal()
+  setTimeout(() => {
+    input.focus()
+    input.select()
+  }, 0)
+}
+
+async function saveRename() {
+  const id = state.renameSessionId
+  if (id === null) return
+  const input = el('rename-input')
+  const title = input.value.trim()
+  const saveBtn = el('rename-save')
+  saveBtn.disabled = true
+  try {
+    const result = await api(`/api/sessions/${encodeURIComponent(id)}/rename`, {
+      method: 'POST',
+      body: JSON.stringify({ title }),
+    })
+    el('rename-dialog').close()
+    const session = state.sessions.find((item) => item.id === id)
+    if (session !== undefined) session.title = result.title
+    if (state.sessionId === id) {
+      if (state.view !== null) state.view.session.title = result.title
+      el('session-title').textContent = result.title || '新会话'
+    }
+    renderSessions()
+    toast('已重命名会话', 'info')
+  } catch (error) {
+    toast(`重命名失败：${error.message}`, 'error')
+  } finally {
+    saveBtn.disabled = false
   }
 }
 

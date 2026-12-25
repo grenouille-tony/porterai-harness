@@ -27,7 +27,7 @@ import { ToolPipeline, type Phase, type ToolExecution } from './core/pipeline.js
 import { compactIfNeeded, templateSummarizer, type CompactionOptions, type CompactionRecord } from './core/compaction.js'
 import { runTurn, type LoopHooks, type TurnResult } from './core/loop.js'
 import { Logger } from './core/logger.js'
-import type { Message, QuestionItem } from './core/types.js'
+import type { ImagePart, Message, QuestionItem } from './core/types.js'
 import type { WorkspaceTurnStart } from './core/workspace-changes.js'
 import type { QuestionOutcome } from './interaction/questions.js'
 import type { GoalHandle, ToolDefinition } from './tools/types.js'
@@ -43,6 +43,8 @@ export interface RunOptions {
   /** 覆盖最大步数（子代理会用更小的值） */
   maxSteps?: number
   taskSource?: MessageSource
+  /** 用户随消息附带的图片（Web 粘贴/CLI 等） */
+  images?: ImagePart[]
   /** 流水线 trace（--verbose） */
   onPhase?: (phase: Phase, exec: ToolExecution, detail?: string) => void
 }
@@ -200,6 +202,9 @@ export class SessionRuntime {
           streaming: this.app.config.streaming,
         },
         ...(options.taskSource === undefined ? {} : { taskSource: options.taskSource }),
+        ...(options.images === undefined || options.images.length === 0
+          ? {}
+          : { taskImages: options.images }),
       })
       // 每轮结束增量索引，避免"刚说过就搜不到"。
       if (this.app.memory !== undefined) {

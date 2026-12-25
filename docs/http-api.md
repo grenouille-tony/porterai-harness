@@ -74,13 +74,28 @@ Authorization: Bearer <token>
 | GET | `/api/sessions/:id/changes/:turn/:index` | 本轮某个文件的 turn 开始/结束 diff（Host 内存中保留；重启后不可用） |
 | GET | `/api/sessions/:id/events?limit=500` | 最近事件（脱敏） |
 | GET | `/api/sessions/:id/stream` | SSE |
-| POST | `/api/sessions/:id/messages` | `{ "text": "..." }` → 202 |
+| POST | `/api/sessions/:id/messages` | `{ "text": "...", "images"?: [...] }` → 202 |
 | POST | `/api/sessions/:id/cancel` | 取消当前轮 |
 | POST | `/api/sessions/:id/close` | 关闭运行时、释放文件锁 |
 | GET | `/api/approvals` | 待审批列表 |
 | POST | `/api/approvals/:id` | `{ "approved": true }` |
 | GET | `/api/questions` | 待回答的提问列表（`ask_user_question`） |
 | POST | `/api/questions/:id` | `{ "answers": [{ "id", "selected": [], "custom"? }] }` |
+
+聊天消息可以附带图片（`text` 与 `images` 至少一项非空）：
+
+```json
+{
+  "text": "看看这张截图",
+  "images": [
+    { "mediaType": "image/png", "dataBase64": "iVBORw0KGgo...", "name": "screenshot.png" }
+  ]
+}
+```
+
+- 一次最多 4 张，每张最多 5MB；仅支持 PNG/JPEG/WebP/GIF，服务端按魔数校验内容与 `mediaType` 一致；
+- 图片随用户消息写入 `user/message.images`，OpenAI 兼容适配器序列化为 `image_url` data URL；
+- Web 聊天输入框支持直接粘贴图片，发送前显示预览并可在输入框中移除。
 
 轨迹分页（`GET /api/sessions/:id/trajectory`）：
 

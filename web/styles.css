@@ -1198,6 +1198,64 @@ a:focus-visible {
   color: var(--faint);
 }
 
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px 0;
+}
+
+.composer-attachments.hidden {
+  display: none;
+}
+
+.composer-attachment {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 260px;
+  padding: 4px 6px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2, rgba(255, 255, 255, 0.03));
+}
+
+.composer-attachment img {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+}
+
+.composer-attachment-meta {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.composer-attachment-remove {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.composer-attachment-remove:hover {
+  color: var(--text);
+  background: var(--border);
+}
+
 .composer-actions {
   display: flex;
   align-items: center;
@@ -2747,4 +2805,13 @@ details.request-message[open] > .request-message-summary::before {
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: var(--surface, transparent);
+}
+
+.message-images {
+  max-width: min(640px, 88%);
+  justify-content: flex-end;
+}
+
+.message-images .tool-image {
+  max-height: 240px;
 }

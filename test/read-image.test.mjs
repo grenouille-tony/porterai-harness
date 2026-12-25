@@ -11,7 +11,8 @@ import { buildOpenAiRequestBody } from '../dist/llm/openai.js'
 import { PorterAI } from '../dist/app.js'
 import { createDynamicAdapter } from '../dist/llm/mock.js'
 import { project } from '../dist/core/projection.js'
-import { makeConfig } from './helpers.mjs'
+import { startServer } from '../dist/server/server.js'
+import { makeConfig, sleep, waitFor } from './helpers.mjs'
 
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nAAAAABJRU5ErkJggg=='
@@ -129,6 +130,17 @@ test('read_image：OpenAI 请求把图片序列化为 tool 消息的多模态内
   assert.deepEqual(wire.content[0], { type: 'text', text: '<path>pic.png</path>' })
   assert.equal(wire.content[1].type, 'image_url')
   assert.equal(wire.content[1].image_url.url, `data:image/png;base64,${PNG_BASE64}`)
+
+  const userBody = buildOpenAiRequestBody(
+    {
+      messages: [{ role: 'user', text: '', images: [{ mediaType: 'image/png', dataBase64: PNG_BASE64 }] }],
+      tools: [],
+    },
+    { model: 'vision-model', temperature: 0, streaming: false },
+  )
+  assert.deepEqual(userBody.messages[0].content, [
+    { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG_BASE64}` } },
+  ])
 })
 
 test('read_image：注册为内置工具，图片进入模型请求、事件、投影与提示词', async () => {
@@ -174,6 +186,99 @@ test('read_image：注册为内置工具，图片进入模型请求、事件、�
       await runtime.close()
     }
   } finally {
+    await app.close()
+    cleanup()
+  }
+})
+
+test('聊天消息：HTTP 支持图片附件并进入模型历史、投影与 Web 输入框', async () => {
+  const { config, cleanup } = makeConfig()
+  const requests = []
+  const adapter = createDynamicAdapter('test', (request) => {
+    requests.push(request)
+    return { text: '收到图片', toolCalls: [] }
+  })
+  const app = await PorterAI.create(config, { adapterFactory: () => adapter, skipMcp: true })
+  const server = await startServer(app, { port: 0, idleReleaseMs: 0 })
+  const base = `http://127.0.0.1:${server.port}`
+  try {
+    const created = await (await fetch(`${base}/api/sessions`, { method: 'POST' })).json()
+    const url = `${base}/api/sessions/${created.id}/messages`
+    const headers = { 'content-type': 'application/json' }
+
+    const invalid = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ text: '', images: [{ mediaType: 'image/png', dataBase64: 'not-base64' }] }),
+    })
+    assert.equal(invalid.status, 400)
+    const empty = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ text: '', images: [] }),
+    })
+    assert.equal(empty.status, 400)
+
+    const posted = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        text: '看看这张截图',
+        images: [{ mediaType: 'image/png', dataBase64: PNG_BASE64, name: 'clip.png' }],
+      }),
+    })
+    assert.equal(posted.status, 202)
+    await waitFor(() => requests.length >= 1, { timeoutMs: 3000 })
+    const userMessage = requests[0].messages.find(
+      (message) => message.role === 'user' && message.source === 'user',
+    )
+    assert.equal(userMessage.images.length, 1)
+    assert.equal(userMessage.images[0].mediaType, 'image/png')
+    assert.equal(userMessage.images[0].name, 'clip.png')
+    assert.equal(userMessage.images[0].bytes, PNG_BYTES.length)
+
+    let view
+    const started = Date.now()
+    while (Date.now() - started < 5000) {
+      view = await (await fetch(`${base}/api/sessions/${created.id}`)).json()
+      if (view.status.state === 'ended') break
+      await sleep(20)
+    }
+    assert.equal(view.status.state, 'ended')
+    const item = view.items.find((entry) => entry.kind === 'message' && entry.role === 'user')
+    assert.ok(item !== undefined)
+    assert.equal(item.images.length, 1)
+
+    // 纯图片消息（text 为空）也允许发送。
+    const imageOnly = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        text: '',
+        images: [{ mediaType: 'image/png', dataBase64: PNG_BASE64 }],
+      }),
+    })
+    assert.equal(imageOnly.status, 202)
+    await waitFor(() => requests.length >= 2, { timeoutMs: 3000 })
+    const secondUser = requests[1].messages
+      .filter((message) => message.role === 'user' && message.source === 'user')
+      .at(-1)
+    assert.equal(secondUser.text, '')
+    assert.equal(secondUser.images.length, 1)
+    const startedSecond = Date.now()
+    while (Date.now() - startedSecond < 5000) {
+      view = await (await fetch(`${base}/api/sessions/${created.id}`)).json()
+      if (view.status.state === 'ended') break
+      await sleep(20)
+    }
+    assert.equal(view.status.state, 'ended')
+
+    const html = await (await fetch(`${base}/`)).text()
+    assert.match(html, /composer-attachments/)
+    const js = await (await fetch(`${base}/assets/app.js`)).text()
+    assert.match(js, /handlePaste/)
+  } finally {
+    await server.close()
     await app.close()
     cleanup()
   }

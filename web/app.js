@@ -92,6 +92,7 @@ const state = {
   trajectoryDirty: false,
   trajectoryRequest: 0,
   promptDialog: null,
+  attachments: [],
 }
 
 const THEME_KEY = 'porterai.theme'
@@ -107,6 +108,7 @@ const itemsEl = el('items')
 const input = el('input')
 const sendBtn = el('send')
 const stopBtn = el('stop')
+const attachmentsEl = el('composer-attachments')
 const liveEl = el('live')
 const liveTextEl = el('live-text')
 const liveReasoningEl = el('live-reasoning')
@@ -115,6 +117,8 @@ const trajectoryView = el('trajectory-view')
 const trajectoryItemsEl = el('trajectory-items')
 const TRAJECTORY_PAGE_SIZE = 50
 const TRAJECTORY_LOAD_TOP_PX = 80
+const MAX_ATTACHMENTS = 4
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 /* ───────────────────────────── 启动 ───────────────────────────── */
 
@@ -233,8 +237,9 @@ function bindEvents() {
 
   input.addEventListener('input', () => {
     autoResize()
-    if (!state.running) sendBtn.disabled = input.value.trim() === ''
+    updateSendState()
   })
+  input.addEventListener('paste', handlePaste)
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
@@ -1422,9 +1427,9 @@ function render(view) {
     stopBtn.classList.remove('hidden')
     input.placeholder = 'agent 正在工作…（可以停止）'
   } else {
-    sendBtn.disabled = input.value.trim() === ''
+    updateSendState()
     stopBtn.classList.add('hidden')
-    input.placeholder = '描述任务，Enter 发送，Shift+Enter 换行'
+    input.placeholder = '描述任务，Enter 发送，Shift+Enter 换行；支持粘贴图片'
   }
   if (state.running && state.liveEl === null) {
     // 等待/工具阶段：显示一个"思考中"占位。
@@ -1496,10 +1501,17 @@ function renderItem(item) {
     if (item.role === 'assistant') return renderAssistantMessage(item, [])
     const node = document.createElement('article')
     node.className = `message ${item.role}`
-    const body = document.createElement('div')
-    body.className = 'markdown'
-    body.appendChild(renderMarkdownWithFiles(item.text))
-    node.appendChild(body)
+    if (item.text.trim() !== '') {
+      const body = document.createElement('div')
+      body.className = 'markdown'
+      body.appendChild(renderMarkdownWithFiles(item.text))
+      node.appendChild(body)
+    }
+    const imagesBlock = renderToolImages(item.images)
+    if (imagesBlock !== undefined) {
+      imagesBlock.classList.add('message-images')
+      node.appendChild(imagesBlock)
+    }
     node.dataset.seq = String(item.seq)
     return node
   }
@@ -1978,13 +1990,16 @@ function thinkingNode() {
 
 async function send() {
   const text = input.value.trim()
-  if (text === '' || state.running) return
+  if ((text === '' && state.attachments.length === 0) || state.running) return
   // 空工作区第一次发消息时，先建会话再发，避免用户必须先点“新会话”。
   if (state.sessionId === '') {
     const id = await createSession()
     if (id === null) return
   }
+  const images = state.attachments.map(({ mediaType, dataBase64, name }) => ({ mediaType, dataBase64, name }))
   input.value = ''
+  state.attachments = []
+  renderAttachments()
   autoResize()
   state.pinned = true
   el('empty').classList.add('hidden')
@@ -1997,7 +2012,7 @@ async function send() {
   try {
     await api(`/api/sessions/${state.sessionId}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, ...(images.length > 0 ? { images } : {}) }),
     })
     scheduleRefresh()
   } catch (error) {
@@ -2006,6 +2021,127 @@ async function send() {
     updateStatusChips()
     toast(error.message, 'error')
   }
+}
+
+function updateSendState() {
+  sendBtn.disabled = state.running || (input.value.trim() === '' && state.attachments.length === 0)
+}
+
+function handlePaste(event) {
+  const clipboard = event.clipboardData
+  if (clipboard === undefined || clipboard === null) return
+  const files = []
+  for (const item of clipboard.items ?? []) {
+    if (item.kind === 'file' && String(item.type).startsWith('image/')) {
+      const file = item.getAsFile()
+      if (file !== null) files.push(file)
+    }
+  }
+  if (files.length === 0) return
+  event.preventDefault()
+  void addImageFiles(files)
+}
+
+async function addImageFiles(files) {
+  for (const file of files) {
+    if (state.attachments.length >= MAX_ATTACHMENTS) {
+      toast(`一次最多附带 ${MAX_ATTACHMENTS} 张图片`, 'error')
+      break
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      toast(`图片 ${file.name || '剪贴板图片'} 超过 5MB，无法添加`, 'error')
+      continue
+    }
+    try {
+      const dataUrl = await readFileAsDataUrl(file)
+      const match = /^data:([^;,]+)?;base64,(.*)$/.exec(dataUrl)
+      if (match === null) {
+        toast('无法读取剪贴板图片', 'error')
+        continue
+      }
+      const dataBase64 = match[2] ?? ''
+      const mediaType = imageMediaTypeFromBase64(dataBase64)
+      if (mediaType === undefined) {
+        toast('仅支持粘贴 PNG / JPEG / WebP / GIF 图片', 'error')
+        continue
+      }
+      const extension = mediaType === 'image/jpeg' ? 'jpg' : mediaType.split('/')[1]
+      const name = file.name && file.name !== 'image.png'
+        ? file.name
+        : `pasted-${Date.now()}.${extension}`
+      state.attachments.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name,
+        mediaType,
+        dataBase64,
+        bytes: file.size,
+        previewUrl: `data:${mediaType};base64,${dataBase64}`,
+      })
+    } catch (error) {
+      toast(`添加图片失败：${error instanceof Error ? error.message : String(error)}`, 'error')
+    }
+  }
+  renderAttachments()
+  updateSendState()
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result ?? ''))
+    reader.onerror = () => reject(reader.error ?? new Error('读取失败'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function imageMediaTypeFromBase64(dataBase64) {
+  try {
+    const bytes = Array.from(atob(dataBase64.slice(0, 32)), (char) => char.charCodeAt(0))
+    if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png'
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+    if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image/gif'
+    if (
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    ) return 'image/webp'
+  } catch {
+    // 非法 base64 直接视为不支持的图片。
+  }
+  return undefined
+}
+
+function renderAttachments() {
+  attachmentsEl.replaceChildren()
+  attachmentsEl.classList.toggle('hidden', state.attachments.length === 0)
+  for (const attachment of state.attachments) {
+    const item = document.createElement('div')
+    item.className = 'composer-attachment'
+    const img = document.createElement('img')
+    img.src = attachment.previewUrl
+    img.alt = attachment.name
+    const meta = document.createElement('span')
+    meta.className = 'composer-attachment-meta'
+    meta.textContent = `${attachment.name} · ${formatBytes(attachment.bytes)}`
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'composer-attachment-remove'
+    remove.setAttribute('aria-label', `移除 ${attachment.name}`)
+    remove.textContent = '×'
+    remove.addEventListener('click', () => {
+      state.attachments = state.attachments.filter((candidate) => candidate.id !== attachment.id)
+      renderAttachments()
+      updateSendState()
+    })
+    item.append(img, meta, remove)
+    attachmentsEl.appendChild(item)
+  }
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes)) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 async function cancel() {

@@ -22,7 +22,7 @@ import type { AddressInfo } from 'node:net'
 import { PorterAI } from '../app.js'
 import type { SessionRuntime } from '../runtime.js'
 import { project } from '../core/projection.js'
-import type { QuestionAnswer } from '../core/types.js'
+import type { ImageMediaType, ImagePart, QuestionAnswer } from '../core/types.js'
 import { projectTrajectory, type TrajectoryWindowOptions } from '../core/trajectory.js'
 import { getRequestDetail } from '../core/requests.js'
 import { describeError, HarnessError } from '../core/errors.js'
@@ -40,6 +40,7 @@ import {
   type WebSearchProviderId,
 } from '../core/config.js'
 import { PROVIDERS } from '../llm/registry.js'
+import { sniffImageMediaType } from '../tools/image.js'
 
 export interface ServerOptions {
   host?: string
@@ -70,6 +71,9 @@ interface ManagedSession {
 }
 
 const MAX_BODY = 2 * 1024 * 1024
+const MAX_MESSAGE_BODY = 32 * 1024 * 1024
+const MAX_USER_IMAGES = 4
+const MAX_USER_IMAGE_BYTES = 5 * 1024 * 1024
 const MAX_CONCURRENT_RUNS = 4
 const TRAJECTORY_PAGE_SIZE = 50
 const TRAJECTORY_MAX_PAGE_SIZE = 500
@@ -629,9 +633,10 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
       if (req.method === 'POST' && suffix === '/messages') {
         if (switching) throw new HttpError(409, '设置正在切换，请稍后再试。')
         const runtime = await getRuntime(id)
-        const body = await readJson<{ text?: string }>(req)
+        const body = await readJson<{ text?: string; images?: unknown }>(req, MAX_MESSAGE_BODY)
         const text = typeof body.text === 'string' ? body.text.trim() : ''
-        if (text === '') throw new HttpError(400, 'text 不能为空')
+        const images = parseUserImages(body.images)
+        if (text === '' && images.length === 0) throw new HttpError(400, 'text 或图片不能为空')
         if (runtime.isRunning) throw new HttpError(409, '该会话正在运行，请先等待或取消。')
         if (activeRuns >= MAX_CONCURRENT_RUNS) throw new HttpError(429, '并发会话已达上限，请稍后重试。')
         const managed = sessions.get(id)
@@ -645,6 +650,7 @@ export async function startServer(app: PorterAI, options: ServerOptions = {}): P
 
         void runtime
           .run(text, {
+            images,
             hooks: {
               onAssistantDelta: (delta) => broadcast(id, 'delta', { delta }),
               onReasoningDelta: (delta) => broadcast(id, 'reasoning', { delta }),
@@ -834,13 +840,62 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body))
 }
 
-function readJson<T>(req: IncomingMessage): Promise<T> {
+const USER_IMAGE_TYPES: ReadonlySet<string> = new Set<ImageMediaType>([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+])
+
+/** 校验并规范化聊天消息里附带的图片；格式与 read_image 一致。 */
+function parseUserImages(raw: unknown): ImagePart[] {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) throw new HttpError(400, 'images 必须是数组')
+  if (raw.length > MAX_USER_IMAGES) {
+    throw new HttpError(400, `一次最多附带 ${MAX_USER_IMAGES} 张图片`)
+  }
+  const images: ImagePart[] = []
+  for (const [index, item] of raw.entries()) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      throw new HttpError(400, `images[${index}] 必须是对象`)
+    }
+    const entry = item as Record<string, unknown>
+    const mediaType = entry.mediaType
+    if (typeof mediaType !== 'string' || !USER_IMAGE_TYPES.has(mediaType)) {
+      throw new HttpError(400, `images[${index}].mediaType 不受支持（仅支持 PNG/JPEG/WebP/GIF）`)
+    }
+    const dataBase64 = entry.dataBase64
+    if (typeof dataBase64 !== 'string' || dataBase64 === '' || !/^[A-Za-z0-9+/]+={0,2}$/.test(dataBase64)) {
+      throw new HttpError(400, `images[${index}].dataBase64 必须是合法 base64`)
+    }
+    const buffer = Buffer.from(dataBase64, 'base64')
+    if (buffer.length === 0) throw new HttpError(400, `images[${index}] 是空图片`)
+    if (buffer.length > MAX_USER_IMAGE_BYTES) {
+      throw new HttpError(413, `images[${index}] 超过 ${MAX_USER_IMAGE_BYTES} 字节上限`)
+    }
+    const sniffed = sniffImageMediaType(buffer)
+    if (sniffed === undefined) throw new HttpError(400, `images[${index}] 不是受支持的图片`)
+    if (sniffed !== mediaType) throw new HttpError(400, `images[${index}] 的 mediaType 与图片内容不一致`)
+    const name = typeof entry.name === 'string' && entry.name.trim() !== ''
+      ? entry.name.trim().slice(0, 200)
+      : undefined
+    images.push({
+      mediaType: sniffed,
+      dataBase64,
+      ...(name === undefined ? {} : { name }),
+      bytes: buffer.length,
+    })
+  }
+  return images
+}
+
+function readJson<T>(req: IncomingMessage, maxBytes = MAX_BODY): Promise<T> {
   return new Promise((resolve, reject) => {
     let size = 0
     const chunks: Buffer[] = []
     req.on('data', (chunk: Buffer) => {
       size += chunk.byteLength
-      if (size > MAX_BODY) {
+      if (size > maxBytes) {
         reject(new HttpError(413, '请求体过大'))
         req.destroy()
         return

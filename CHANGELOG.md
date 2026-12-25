@@ -7,6 +7,9 @@
 
 ### Added
 
+- Web UI / 聊天：输入框支持直接粘贴图片（PNG/JPEG/WebP/GIF，最多 4 张、每张 5MB），
+  带缩略图预览与移除；`POST /api/sessions/:id/messages` 支持 `images`，图片随 `user/message`
+  进入模型历史（OpenAI `image_url`），并在聊天区与请求详情中展示。
 - 文件工具：新增 `read_image`，支持 PNG/JPEG/WebP/GIF；校验魔数/大小并解析宽高，把图片作为多模态
   图片块随工具结果返回（OpenAI 兼容适配器序列化为 `image_url` data URL），记录到 `tool/result`
   事件并在 Web UI 聊天、轨迹与请求详情中展示；需要模型支持视觉输入。

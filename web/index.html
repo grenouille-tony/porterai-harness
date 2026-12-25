@@ -106,14 +106,15 @@
         <footer class="composer-wrap">
           <div class="plan hidden" id="plan"></div>
           <div class="composer" id="composer">
+            <div class="composer-attachments hidden" id="composer-attachments" aria-label="待发送图片"></div>
             <textarea
               id="input"
               rows="1"
-              placeholder="描述任务，Enter 发送，Shift+Enter 换行"
+              placeholder="描述任务，Enter 发送，Shift+Enter 换行；支持粘贴图片"
               aria-label="任务输入"
             ></textarea>
             <div class="composer-actions">
-              <span class="hint" id="hint">Enter 发送 · Shift+Enter 换行</span>
+              <span class="hint" id="hint">Enter 发送 · Shift+Enter 换行 · 支持粘贴图片</span>
               <button class="danger hidden" id="stop" type="button">停止</button>
               <button class="primary" id="send" type="button">发送</button>
             </div>

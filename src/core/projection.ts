@@ -20,6 +20,7 @@ export type ViewItem =
       text: string
       /** 模型思考内容（模型支持时）；只在 UI 展示，不作为后续模型输入 */
       reasoning?: string
+      images?: ImagePart[]
       at: number
     }
   | {
@@ -126,7 +127,16 @@ export function project(session: SessionLog, meta: ProjectMeta = {}): ViewModel 
         break
       case 'user/message': {
         if (event.data.source === 'user') {
-          items.push({ kind: 'message', seq, role: 'user', text: event.data.text, at: event.time })
+          items.push({
+            kind: 'message',
+            seq,
+            role: 'user',
+            text: event.data.text,
+            ...(event.data.images === undefined || event.data.images.length === 0
+              ? {}
+              : { images: event.data.images }),
+            at: event.time,
+          })
           break
         }
         if (event.data.source === 'compact-checkpoint') {

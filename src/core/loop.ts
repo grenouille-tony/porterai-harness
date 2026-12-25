@@ -10,7 +10,7 @@
 
 import type { LlmAdapter } from '../llm/adapter.js'
 import type { ToolDefinition, ToolContext } from '../tools/types.js'
-import type { TokenUsage } from './types.js'
+import type { ImagePart, TokenUsage } from './types.js'
 import type { SessionLog } from './session.js'
 import type {
   MessageSource,
@@ -93,6 +93,8 @@ export interface LoopOptions {
   signal?: AbortSignal
   hooks?: LoopHooks
   taskSource?: MessageSource
+  /** 用户随本轮任务附带的图片（仅用于任务消息本身） */
+  taskImages?: ImagePart[]
   /** provider/model 与采样配置；用于请求头快照。旧调用方可不传 model，会从 promptContext 推断。 */
   requestMeta?: {
     provider: string
@@ -210,7 +212,13 @@ export async function runTurn(options: LoopOptions): Promise<TurnResult> {
     }).seq
   }
   if (headerSeq === undefined) throw new HarnessError('CONFIG_INVALID', '模型请求缺少请求头快照')
-  record('user/message', { text: options.task, source: options.taskSource ?? 'user' })
+  record('user/message', {
+    text: options.task,
+    source: options.taskSource ?? 'user',
+    ...(options.taskImages === undefined || options.taskImages.length === 0
+      ? {}
+      : { images: options.taskImages }),
+  })
 
   let step = 0
   let stepOpen = false

@@ -209,7 +209,14 @@ export class SessionLog {
       case 'system/message':
         return event.data.text ? { role: 'system', text: event.data.text } : null
       case 'user/message':
-        return { role: 'user', text: event.data.text, source: event.data.source }
+        return {
+          role: 'user',
+          text: event.data.text,
+          source: event.data.source,
+          ...(event.data.images === undefined || event.data.images.length === 0
+            ? {}
+            : { images: [...event.data.images] }),
+        }
       case 'assistant/message': {
         const { text, toolCalls, reasoning } = event.data
         if (!text && toolCalls.length === 0) return null

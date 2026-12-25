@@ -387,13 +387,15 @@ function toWireMessages(messages: readonly Message[], includeReasoning: boolean)
 /** 无图片时保持字符串内容（兼容纯文本模型/端点）；有图片时使用 OpenAI 多模态内容数组。 */
 function wireContent(text: string, images: readonly ImagePart[] | undefined): string | WireContentPart[] {
   if (images === undefined || images.length === 0) return text
-  return [
-    { type: 'text', text },
-    ...images.map((image) => ({
-      type: 'image_url' as const,
+  const parts: WireContentPart[] = []
+  if (text !== '') parts.push({ type: 'text', text })
+  for (const image of images) {
+    parts.push({
+      type: 'image_url',
       image_url: { url: `data:${image.mediaType};base64,${image.dataBase64}` },
-    })),
-  ]
+    })
+  }
+  return parts
 }
 
 function parseToolCalls(raw: readonly WireToolCall[]): ToolCall[] {

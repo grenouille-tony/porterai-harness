@@ -99,7 +99,7 @@ export interface SessionEventMap {
     /** 新会话记录分段快照；旧会话可能只有整段 text。 */
     sections?: PromptSectionSnapshot[]
   }
-  'user/message': { text: string; source: MessageSource }
+  'user/message': { text: string; source: MessageSource; images?: ImagePart[] }
   'assistant/message': {
     text: string
     /** DeepSeek/兼容端点的 reasoning_content；只展示和审计，不回传模型历史 */

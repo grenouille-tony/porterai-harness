@@ -208,7 +208,6 @@ function bindEvents() {
   el('stop').addEventListener('click', () => void cancel())
   el('refresh-sessions').addEventListener('click', () => void loadSessions())
   el('caps-btn').addEventListener('click', () => void showCapabilities())
-  el('caps-btn-2').addEventListener('click', () => void showCapabilities())
   el('caps-close').addEventListener('click', () => el('caps-dialog').close())
   el('theme-toggle').addEventListener('click', (event) => {
     event.stopPropagation()
@@ -2536,7 +2535,10 @@ function applyTheme(mode, { persist = true } = {}) {
 
   const button = el('theme-toggle')
   if (button !== null) {
-    button.textContent = info.icon
+    const icon = el('theme-toggle-icon')
+    if (icon !== null) icon.textContent = info.icon
+    const label = el('theme-toggle-label')
+    if (label !== null) label.textContent = `主题 · ${info.label}`
     button.title = `主题：${info.label}（点击选择）`
     button.setAttribute('aria-label', `主题：${info.label}`)
   }

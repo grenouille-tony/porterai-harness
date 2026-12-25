@@ -426,11 +426,53 @@ a:focus-visible {
 }
 
 .sidebar-footer {
+  position: relative;
   border-top: 1px solid var(--border);
   padding: 12px 6px 2px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.sidebar-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.sidebar-action:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.sidebar-action[aria-expanded="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.sidebar-action-icon {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1;
 }
 
 .workspace {
@@ -3211,10 +3253,12 @@ details.request-message[open] > .request-message-summary::before {
 
 .theme-menu {
   position: absolute;
-  top: calc(100% + 10px);
+  left: 0;
   right: 0;
+  bottom: calc(100% + 8px);
+  top: auto;
   z-index: 30;
-  width: 250px;
+  width: auto;
   padding: 6px;
   display: flex;
   flex-direction: column;

@@ -37,9 +37,31 @@
 
         <div class="sidebar-footer">
           <div class="workspace" id="workspace" title="">工作区加载中…</div>
+          <div class="sidebar-actions">
+            <button
+              class="sidebar-action"
+              id="theme-toggle"
+              type="button"
+              title="选择主题"
+              aria-label="选择主题"
+              aria-haspopup="menu"
+              aria-expanded="false"
+            >
+              <span class="sidebar-action-icon" id="theme-toggle-icon">☾</span>
+              <span id="theme-toggle-label">主题 · 墨夜</span>
+            </button>
+            <button class="sidebar-action" id="settings-btn" type="button" title="运行设置" aria-label="运行设置">
+              <span class="sidebar-action-icon">⚙</span>
+              <span>运行设置</span>
+            </button>
+            <button class="sidebar-action" id="caps-btn" type="button" title="能力与配置" aria-label="能力与配置">
+              <span class="sidebar-action-icon">ⓘ</span>
+              <span>能力与配置</span>
+            </button>
+          </div>
+          <div class="theme-menu hidden" id="theme-menu" role="menu" aria-label="可选主题"></div>
           <div class="sidebar-meta">
             <span id="version">PorterAI Harness</span>
-            <button class="link-button" id="caps-btn" type="button">能力与配置</button>
           </div>
         </div>
       </aside>
@@ -59,10 +81,6 @@
             <span class="chip subtle" id="sandbox-chip"></span>
             <span class="chip subtle" id="context-chip" title="上下文已用比例"></span>
             <span class="usage" id="usage"></span>
-            <button class="icon-button" id="theme-toggle" type="button" title="主题：墨夜" aria-label="选择主题" aria-haspopup="menu" aria-expanded="false">☾</button>
-            <div class="theme-menu hidden" id="theme-menu" role="menu" aria-label="可选主题"></div>
-            <button class="icon-button" id="settings-btn" type="button" title="运行设置" aria-label="运行设置">⚙</button>
-            <button class="icon-button" id="caps-btn-2" type="button" title="能力与配置">ⓘ</button>
           </div>
         </header>
 

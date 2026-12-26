@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * `npm start`：第一次自动安装/构建，然后启动 Web UI 并打开浏览器。
- * 之后同一条命令直接启动；工作区、模型、API key 在页面里配置。
+ * 之后同一条命令直接启动；工作区、模型、API key 在页面里配置。 
  */
 import { existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'

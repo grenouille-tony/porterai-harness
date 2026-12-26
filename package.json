@@ -1,7 +1,7 @@
 {
   "name": "porterai-harness",
   "version": "0.1.0",
-  "description": "PorterAI Harness — a production-grade, local-first AI agent harness for Windows, macOS and Linux.",
+  "description": "PorterAI Harness — a self-hosted, event-sourced AI coding agent harness for Windows, macOS and Linux.",
   "keywords": [
     "ai",
     "agent",
@@ -76,4 +76,3 @@
   },
   "homepage": "https://github.com/grenouille-tony/porterai-harness#readme"
 }
-

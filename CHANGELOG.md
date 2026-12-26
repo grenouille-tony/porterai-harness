@@ -102,6 +102,8 @@
 - Shell 工具增强：`run_cmd` 支持 `description`、`workdir`、后台任务和前台超时转 job；stdout/stderr
   分段并保留输出尾部，完整输出落盘；`run_cmd`/`bg_task` 支持一次性 `sandbox_permissions` +
   `justification` 审批；修复 `Select-String -Pattern` 正则被误判为工作区外路径的问题。
+- 文档：重写中英文 README，统一项目定位、能力概览、快速开始、工具、架构、开发与文档导航，
+  移除过时的测试数量和营销式表述。
 
 ### Fixed
 
